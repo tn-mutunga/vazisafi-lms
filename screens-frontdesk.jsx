@@ -1040,8 +1040,10 @@ function StageTrail({ order }) {
 
 // ─── Orders queue ─────────────────────────────────────────────────────────
 // Ready, and nobody recorded as taking it out yet (or sent with a rider, not confirmed).
+// Hand-over tracking starts with orders taken in from 1 Dec 2026 (older ones are not flagged).
+const SAFI_HO_FROM = '2026-12-01';
 function needsHandover(o) {
-  return !!o && o.status === 'ready' && (!o.handover || o.handover.how === 'none' || (o.handover.how === 'rider' && !o.handover.deliveredAt));
+  return !!o && o.status === 'ready' && (String(o.in || '') >= SAFI_HO_FROM || !!o.handover) && (!o.handover || o.handover.how === 'none' || (o.handover.how === 'rider' && !o.handover.deliveredAt));
 }
 function HandoverFlag({ o }) {
   const h = o.handover;
@@ -1177,7 +1179,7 @@ function OrdersQueue({ setView, setActiveOrderId, lang, money, role }) {
           {[['any', 'All'], ['unpaid', 'Unpaid'], ['partial', 'Part-paid'], ['paid', 'Paid'], ['uncollected', 'Uncollected'], ['waiting', 'Ready, not collected']].map(([k, l]) => (
             <button key={k} className={`safi-chip ${payFilter === k ? 'is-active' : ''}`} onClick={() => setPayFilter(k)}>{l}</button>
           ))}
-          {(() => { const n = D.orders.filter(needsHandover).length; return n ? <button className={`safi-chip safi-chip--flag ${payFilter === 'handover' ? 'is-active' : ''}`} onClick={() => setPayFilter('handover')} title="Ready orders with nobody recorded as taking them out (any date)">⚑ Hand-over due · {n}</button> : null; })()}
+          {(() => { const n = D.orders.filter(needsHandover).length; return n ? <button className={`safi-chip safi-chip--flag ${payFilter === 'handover' ? 'is-active' : ''}`} onClick={() => setPayFilter('handover')} title="Ready orders with nobody recorded as taking them out">⚑ Hand-over due · {n}</button> : null; })()}
         </div>
         <div className="safi-toolbar">
           <div className="safi-cust-pick__search safi-cust-pick__search--inline">
@@ -1283,7 +1285,7 @@ function OrderDetail({ orderId, setView, setActiveOrderId, lang, money, role }) 
   return (
     <>
       <Topbar
-        title={<><span className="safi-back" onClick={() => setView('orders')}><Icon name="arrow-l" size={16}/></span> Order <span className="safi-mono">{orderNo(o.id)}</span>{o.rewashOf && <span className="safi-tag safi-tag--violet" style={{ marginLeft: 8 }}>REWASH</span>}{o.rewashedBy && <span className="safi-tag safi-tag--amber" style={{ marginLeft: 8 }}>Has rewash</span>}</>}
+        title={<><span className="safi-back" title="Back to where you were" onClick={() => { if (!(window.__safiBack && window.__safiBack())) setView('orders'); }}><Icon name="arrow-l" size={16}/></span> Order <span className="safi-mono">{orderNo(o.id)}</span>{o.rewashOf && <span className="safi-tag safi-tag--violet" style={{ marginLeft: 8 }}>REWASH</span>}{o.rewashedBy && <span className="safi-tag safi-tag--amber" style={{ marginLeft: 8 }}>Has rewash</span>}</>}
         subtitle={`${c?.name || orderNo(o.id)} · placed ${dm(o.in)} · due ${dm(o.due)}${parent ? ` · rewash of ${orderNo(parent.id)}` : ''}`}
         right={<>
           <Button kind="ghost" icon="wrench" onClick={() => setShowRewash(true)}>Rewash (free)</Button>
@@ -1334,7 +1336,7 @@ function OrderDetail({ orderId, setView, setActiveOrderId, lang, money, role }) 
         </div>
       </Card>
 
-      {o.status === 'ready' && !(o.handover && o.handover.how === 'rider' && !o.handover.deliveredAt) && (
+      {o.status === 'ready' && (String(o.in || '') >= SAFI_HO_FROM || o.handover) && !(o.handover && o.handover.how === 'rider' && !o.handover.deliveredAt) && (
         <div className="safi-hobar">
           <Icon name="alert" size={16}/>
           <span><b>Ready{(o.total || 0) - (o.paid || 0) <= 0 ? ' · paid' : ''}.</b> When it leaves the shop, record who took it out.</span>
@@ -1641,7 +1643,9 @@ function downloadHandoverReport({ rows, D, P, who, totals }) {
     const bal = Math.max(0, (o.total || 0) - (o.paid || 0));
     const out = open(o) ? `${bal > 0 ? `Balance ${hoMoney(bal)}` : 'Paid'}${fail}` : h.how === 'shop' ? `—${fail}` : `<b>${esc(name(h.by))}</b><br><small>${h.deliveredAt ? `delivered ${esc(dt(h.deliveredAt))}` : `out since ${esc(dt(h.at))}`}</small>${fail}`;
     const by = open(o) ? '<small>Not recorded yet</small>' : `${h.how === 'shop' ? 'Handed over by' : 'Assigned by'} ${esc(name(h.how === 'shop' ? h.by : h.assignedBy))}<br><small>${esc(dt(h.at))}</small>`;
-    return `<tr><td><b>${esc(orderNo(o.id))}</b><br><small>${esc(cust(o))}</small></td><td>${esc(dt(o.in))}</td><td>${how}</td><td>${out}</td><td>${by}</td></tr>`;
+    const pay = hoPay(D, o);
+    const payTd = pay.dash ? '–' : `${pay.codes.length ? `<b>${esc(pay.codes.join(', '))}</b><br>` : ''}<small${pay.paid ? '' : ' class="w"'}>${pay.paid ? 'Paid' : `Unpaid · ${hoMoney(pay.bal)}`}</small>`;
+    return `<tr><td><b>${esc(orderNo(o.id))}</b><br><small>${esc(cust(o))}</small></td><td>${esc(dt(o.in))}</td><td>${how}</td><td>${out}</td><td>${by}</td><td>${payTd}</td></tr>`;
   }).join('');
   const rt = (totals || []).map(r => `<tr><td><b>${esc(name(r.id))}</b></td><td class="n">${r.delivered}</td><td class="n">${r.out}</td><td class="n">${r.failed}</td></tr>`).join('');
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Hand over report</title><style>
@@ -1653,7 +1657,7 @@ h2{font-size:13px;margin:14px 0 6px}table{width:100%;border-collapse:collapse}th
 <div class="hd"><div>${window.VAZI_LOGO_LETTERHEAD || window.VAZI_LOGO_LOCKUP ? `<img class="logo" src="${window.VAZI_LOGO_LETTERHEAD || window.VAZI_LOGO_LOCKUP}">` : `<h1>${esc(shop)}</h1>`}</div><div class="r"><b class="ttl">HAND OVER REPORT</b><div class="m">${esc(period)} · ${esc(who)}</div><div class="m">Printed ${esc(printed)}</div></div></div>
 <div class="sum"><div><span>Delivered by riders</span><b>${cnt(o => !open(o) && o.handover.how === 'rider' && (o.handover.deliveredAt || o.status === 'collected'))}</b></div><div><span>Out with riders</span><b>${cnt(o => !open(o) && o.handover.how === 'rider' && !o.handover.deliveredAt && o.status !== 'collected')}</b></div><div><span>Collected at shop</span><b>${cnt(o => !open(o) && o.handover.how === 'shop')}</b></div><div><span>Waiting (not recorded)</span><b style="color:#c2410c">${cnt(open)}</b></div></div>
 ${rt ? `<h2>By rider</h2><table><thead><tr><th>Rider</th><th class="n">Delivered</th><th class="n">Still out</th><th class="n">Failed</th></tr></thead><tbody>${rt}</tbody></table>` : ''}
-<h2>Orders</h2><table><thead><tr><th>Order</th><th>Order date</th><th>How</th><th>Taken out by</th><th>Assigned / handed over by</th></tr></thead><tbody>${body || '<tr><td colspan="5" class="m">No hand-overs in this period.</td></tr>'}</tbody></table>
+<h2>Orders</h2><table><thead><tr><th>Order</th><th>Order date</th><th>How</th><th>Taken out by</th><th>Assigned / handed over by</th><th>Payment</th></tr></thead><tbody>${body || '<tr><td colspan="6" class="m">No hand-overs in this period.</td></tr>'}</tbody></table>
 <p class="ft">${esc(shop)} · Hand over report</p></body></html>`;
   safiSavePdf(html, 'Hand over report');
 }
@@ -1681,13 +1685,26 @@ function safiSavePdf(html, fname) {
 
 // Hand-over helpers shared by the list and its PDF.
 const hoOpen = (o) => !o.handover || o.handover.how === 'none';           // nobody recorded yet
+const hoTracked = (o) => String(o.in || '') >= SAFI_HO_FROM || !!o.handover; // older ones once someone starts a hand-over
 const hoMoney = (n) => 'KES ' + Math.round(Number(n) || 0).toLocaleString('en-KE');
-function hoPeriod(per) {
+function hoPeriod(per, cf, ct) {
   const today = SAFI_TIME.day();
-  if (per === 'month') return { from: today.slice(0, 7) + '-01', to: today, label: 'This month' };
-  if (per === 'last') { const d = new Date(); const a = new Date(d.getFullYear(), d.getMonth() - 1, 1), b = new Date(d.getFullYear(), d.getMonth(), 0); return { from: SAFI_TIME.day(a), to: SAFI_TIME.day(b), label: 'Last month' }; }
+  if (per === 'custom') { const from = cf || today.slice(0, 7) + '-01'; const to = ct && ct >= from ? ct : today; return { from, to, label: 'Custom' }; }
+  const mName = (d) => d.toLocaleDateString('en-GB', { month: 'short' });
+  if (per === 'yday') { const y = SAFI_TIME.day(new Date(Date.now() - 864e5)); return { from: y, to: y, label: 'Yesterday' }; }
+  if (per === 'month') return { from: today.slice(0, 7) + '-01', to: today, label: mName(new Date()) };
+  if (per === 'last') { const d = new Date(); const a = new Date(d.getFullYear(), d.getMonth() - 1, 1), b = new Date(d.getFullYear(), d.getMonth(), 0); return { from: SAFI_TIME.day(a), to: SAFI_TIME.day(b), label: mName(a) }; }
   const n = Number(per) || 7;
   return { from: SAFI_TIME.day(new Date(Date.now() - (n - 1) * 864e5)), to: today, label: n === 1 ? 'Today' : `Last ${n} days` };
+}
+// Payment column: before the hand-over a dash; after it the payment code(s) and Paid / Unpaid.
+function hoPay(D, o) {
+  const open = !o.handover || o.handover.how === 'none';
+  if (open) return { dash: true };
+  const ps = (D.payments || []).filter(p => p.order === o.id && (Number(p.amount) || 0) > 0);
+  const codes = [...new Set(ps.map(p => String(p.txn || '').trim().toUpperCase() || (p.method === 'cash' ? 'CASH' : '')).filter(Boolean))];
+  const bal = Math.max(0, (o.total || 0) - (o.paid || 0));
+  return { dash: false, codes, paid: bal <= 0, bal };
 }
 // Per rider: deliveries, still out, failed attempts.
 function hoRiderTotals(D, from, to) {
@@ -1711,13 +1728,18 @@ function hoRiderTotals(D, from, to) {
 // money riders collected, failed deliveries, and orders still waiting.
 function HandOversCard({ setView, setActiveOrderId }) {
   const D = useStore();
-  const [who, setWho] = useStateFD('all');
-  const [per, setPer] = useStateFD(7);
+  // Coming back to this list keeps the period and filter you had (same day).
+  const ui0 = (() => { const u = window.__safiHoUI; return u && u.day === SAFI_TIME.day() ? u : null; })();
+  const [who, setWho] = useStateFD(ui0 ? ui0.who : 'all');
+  const [per, setPer] = useStateFD(ui0 ? ui0.per : 1);
+  const [cf, setCf] = useStateFD(ui0 ? ui0.cf : '');
+  const [ct, setCt] = useStateFD(ui0 ? ui0.ct : '');
+  useEffectFD(() => { window.__safiHoUI = { day: SAFI_TIME.day(), who, per, cf, ct }; }, [who, per, cf, ct]);
   const name = (id) => (D.staff.find(s => s.id === id) || {}).name || '—';
-  const P = hoPeriod(per);
+  const P = hoPeriod(per, cf, ct);
   const inP = (v) => { const d = String(v || '').slice(0, 10); return d >= P.from && d <= P.to; };
   const rows = D.orders.filter(o => o.handover && o.handover.how !== 'none' && inP(o.handover.deliveredAt || o.handover.at));
-  const waiting = D.orders.filter(o => o.status === 'ready' && hoOpen(o));
+  const waiting = D.orders.filter(o => o.status === 'ready' && hoOpen(o) && hoTracked(o) && inP(o.in));
   const riders = [...new Set(rows.filter(o => o.handover.how === 'rider').map(o => o.handover.by))];
   const byDate = (a, b) => String(b.in || '').localeCompare(String(a.in || '')) || String(b.id).localeCompare(String(a.id));
   const shown = (who === 'waiting' ? waiting
@@ -1727,8 +1749,10 @@ function HandOversCard({ setView, setActiveOrderId }) {
   const whoLabel = who === 'all' ? 'All' : who === 'waiting' ? 'Waiting' : who === 'shop' ? 'At shop' : name(who);
   return (
     <Card title="Hand-overs · who took each order out" pad={false}
-      action={<div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><div className="safi-seg">{[[1, 'Today'], [7, '7 days'], [30, '30 days'], ['month', 'This month'], ['last', 'Last month']].map(([d, l]) => <button key={d} className={`safi-seg__btn ${per === d ? 'is-active' : ''}`} onClick={() => setPer(d)}>{l}</button>)}</div>
+      action={<div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><div className="safi-seg safi-ho__seg">{[[1, 'Today'], ['yday', 'Yesterday'], [7, '7 days'], [30, '30 days'], ['month', hoPeriod('month').label], ['last', hoPeriod('last').label], ['custom', 'Custom']].map(([d, l]) => <button key={d} className={`safi-seg__btn ${per === d ? 'is-active' : ''}`} onClick={() => { setPer(d); if (d === 'custom' && !cf) { setCf(SAFI_TIME.day().slice(0, 7) + '-01'); setCt(SAFI_TIME.day()); } }}>{l}</button>)}</div>
+        {per === 'custom' && <div className="safi-rb__dr"><input type="date" className="safi-input" value={cf} max={SAFI_TIME.day()} onChange={e => setCf(e.target.value)}/> to <input type="date" className="safi-input" value={ct} max={SAFI_TIME.day()} onChange={e => setCt(e.target.value)}/></div>}
         <Button kind="ghost" icon="print" onClick={() => downloadHandoverReport({ rows: shown, D, P, who: whoLabel, totals })}>Download PDF</Button></div>}>
+      <div className="safi-ho__per">{P.label} · {P.from.split('-').reverse().join('-')} – {P.to.split('-').reverse().join('-')} · orders taken in or handed over in this period</div>
       {totals.length > 0 && <div className="safi-ho__riders">
         {totals.map(r => <div key={r.id} className="safi-ho__rt"><b>{name(r.id)}</b><span>{r.delivered} delivered{r.out ? ` · ${r.out} out` : ''}{r.failed ? ` · ${r.failed} failed` : ''}</span></div>)}
       </div>}
@@ -1746,6 +1770,7 @@ function HandOversCard({ setView, setActiveOrderId }) {
               if (h.how === 'shop') return <span className="safi-cell-sub">—{fail}</span>;
               return <span><b>{name(h.by)}</b><div className="safi-cell-sub">{h.deliveredAt ? `delivered ${dm(h.deliveredAt)}` : `out since ${dm(h.at)}`}</div>{fail}</span>; } },
           { label: 'Assigned / handed over by', render: o => hoOpen(o) ? <span className="safi-cell-sub">Not recorded yet</span> : <span>{o.handover.how === 'shop' ? 'Handed over by ' : 'Assigned by '}{name(o.handover.how === 'shop' ? o.handover.by : o.handover.assignedBy)}<div className="safi-cell-sub">{dm(o.handover.at)}</div></span> },
+          { label: 'Payment', render: o => { const p = hoPay(D, o); return p.dash ? <span className="safi-cell-sub">–</span> : <span>{p.codes.length ? <b className="safi-mono">{p.codes.join(', ')}</b> : null}<div className={p.paid ? 'safi-rb__ok' : 'safi-rb__owe'} style={{ fontSize: 12 }}>{p.paid ? 'Paid' : `Unpaid · ${hoMoney(p.bal)}`}</div></span>; } },
         ]}
         rows={shown}
         onRow={setView && setActiveOrderId ? (r => { setActiveOrderId(r.id); setView('order-detail'); }) : undefined}
@@ -4295,7 +4320,7 @@ function ShiftModal({ open, onClose, money }) {
           {(() => { const day = SAFI_TIME.day(); const P = { from: day, to: day }; const T = hoRiderTotals(D, P.from, P.to);
             const shopN = D.orders.filter(o => o.handover && o.handover.how === 'shop' && String(o.handover.at || '').startsWith(day)).length;
             const del = T.reduce((a, r) => a + r.delivered, 0), outN = D.orders.filter(o => o.status === 'ready' && o.handover && o.handover.how === 'rider' && !o.handover.deliveredAt).length;
-            const fail = T.reduce((a, r) => a + r.failed, 0), wait = D.orders.filter(o => o.status === 'ready' && hoOpen(o)).length;
+            const fail = T.reduce((a, r) => a + r.failed, 0), wait = D.orders.filter(o => o.status === 'ready' && hoOpen(o) && hoTracked(o)).length;
             return <div className="safi-ho__shift">
               <b>Hand-overs today</b>
               <div className="safi-mini-cust__row"><span>Delivered by riders · collected at shop</span><b>{del} · {shopN}</b></div>

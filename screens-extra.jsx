@@ -421,7 +421,8 @@ function SettingsScreen({ lang, shop, setShop }) {
 
 // ─── Dispatch (Pickup & Delivery) ─────────────────────────────────────────
 function DispatchScreen({ lang, money, setView, setActiveOrderId }) {
-  const [showHo, setShowHo] = React.useState(false);
+  const [showHo, setShowHoRaw] = React.useState(!!window.__safiShowHo);
+  const setShowHo = (v) => { window.__safiShowHo = v; setShowHoRaw(v); };
   const D = useStore();
   const [show, setShow]   = useStateX(false);
   const [editId, setEdit] = useStateX(null);

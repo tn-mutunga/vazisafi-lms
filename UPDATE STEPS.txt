@@ -1,13 +1,21 @@
-VAZI SAFI LMS v2.6.7  (complete: includes everything up to 2.6.6)
+VAZI SAFI LMS v2.6.8  (complete: includes everything up to 2.6.7)
 
 COPY: paste everything in this folder into Documents/Vazi Safi/Laundry Management System
 and choose Replace (desktop and supabase folders here are complete, so replacing is safe).
-BEFORE PUBLISHING: Supabase → SQL Editor → New query → paste ALL of
-  supabase/RUN_FOR_2.6.7.sql → Run. (It is 16 + 17 + 18 in one; safe to run again.)
-  · 16: payment checks (statement amount, who verified) sync to every laptop
-  · 17: hand-over column (who took each order out)
-  · 18: Karibu15 offer: 15%, 14 days, on, laundry items only
-  The last table it shows should list karibu15 with 15 · 14 · true · true.
+No new SQL: RUN_FOR_2.6.7.sql (run on 4 Dec) covers this version too.
+
+NEW IN 2.6.8
+- Back button: takes you to the screen you were on before (and the order you had open), not
+  always the dashboard. Go Hand-overs → Live machines → Back and you are on Hand-overs again,
+  with the same period and filter. The ← next to an order number does the same.
+- Hand-overs:
+  · Periods: Today (default) · Yesterday · 7 days · 30 days · Dec · Nov (this month and last,
+    named) · Custom (From / To). Every count, the rider cards and the PDF follow the period;
+    Waiting orders count by order date. The chosen period is purple, its dates shown above.
+    For every Ready order still to hand over, whatever its date: Orders → "⚑ Hand-over due".
+  · New last column "Payment": "–" until the order is handed over; after it, the payment
+    code(s) and Paid, or Unpaid with the balance. Also in the PDF.
+  · Pickup & Delivery remembers that Hand-overs was open, and its period and filter, for the day.
 
 NEW IN 2.6.7
 - Orders: going to another screen and back keeps your filters (e.g. Any date, Hand-over due)

@@ -287,8 +287,28 @@ function DecisionNotice() {
 function App() {
   const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
   const [role, setRole] = useAppState('frontdesk');
-  const [view, setView] = useAppState('dashboard');
+  const [view, setViewRaw] = useAppState('dashboard');
   const [activeOrderId, setActiveOrderId] = useAppState('SF-2418');
+  // Back goes to the screen you were on before (and the order you had open), not always the
+  // dashboard, so you can move back and forth between two screens.
+  const navRef = React.useRef({ stack: [], view: 'dashboard', order: 'SF-2418' });
+  navRef.current.view = view; navRef.current.order = activeOrderId;
+  const setView = React.useCallback((v) => {
+    const n = navRef.current;
+    if (v && v !== n.view) { n.stack.push({ view: n.view, order: n.order }); if (n.stack.length > 40) n.stack.shift(); }
+    if (v === 'dashboard') n.stack = [];
+    setViewRaw(v);
+  }, []);
+  const goBack = React.useCallback(() => {
+    const n = navRef.current;
+    let prev = n.stack.pop();
+    while (prev && prev.view === n.view && prev.order === n.order) prev = n.stack.pop();
+    if (!prev) { setViewRaw('dashboard'); return false; }
+    if (prev.order) setActiveOrderId(prev.order);
+    setViewRaw(prev.view);
+    return true;
+  }, []);
+  useAppEffect(() => { window.__safiBack = goBack; }, []);
   const [pinPrompt, setPinPrompt] = useAppState(false);
   const [pinInput, setPinInput] = useAppState('');
   const [pinError, setPinError] = useAppState('');
@@ -432,7 +452,7 @@ function App() {
       <Sidebar role={role} setRole={safeSetRole} view={view} setView={(v) => { window.__safiFromDeck = false; setView(v); }} lang={lang} shop={shop} direction={t.direction} setDirection={(d) => setTweak('direction', d)}/>
       <LockScreen onUnlock={(acc) => { if (acc.kind === 'management') { setRole('owner'); setView('dashboard'); } else { if (acc.staffId) window.SAFI_STORE.setCurrentStaff(acc.staffId); setRole('frontdesk'); setView('dashboard'); } }}/>
       <main className="safi-main"><UpdateBar/>{window.DispatchReminders && <window.DispatchReminders setView={setView}/>}{view !== 'dashboard' && !['order-detail', 'receipt', 'jobcard'].includes(view) && (
-        <button className="safi-backbar" onClick={() => { if (window.__safiFromDeck) window.__safiScrollTo = 'reminders'; window.__safiFromDeck = false; window.__safiPreset = null; setView('dashboard'); try { const m = document.querySelector('.safi-main'); if (m && !window.__safiScrollTo) m.scrollTop = 0; } catch (e) {} }}><Icon name="arrow-l" size={16}/> Back</button>
+        <button className="safi-backbar" onClick={() => { const deck = window.__safiFromDeck; window.__safiFromDeck = false; window.__safiPreset = null; if (deck) { window.__safiScrollTo = 'reminders'; setView('dashboard'); return; } goBack(); try { const m = document.querySelector('.safi-main'); if (m) m.scrollTop = 0; } catch (e) {} }}><Icon name="arrow-l" size={16}/> Back</button>
       )}{screen}</main>
       <ToastHost/>
       <PinConfirmHost/>
