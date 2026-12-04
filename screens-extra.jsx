@@ -420,7 +420,8 @@ function SettingsScreen({ lang, shop, setShop }) {
 }
 
 // ─── Dispatch (Pickup & Delivery) ─────────────────────────────────────────
-function DispatchScreen({ lang, money, setView }) {
+function DispatchScreen({ lang, money, setView, setActiveOrderId }) {
+  const [showHo, setShowHo] = React.useState(false);
   const D = useStore();
   const [show, setShow]   = useStateX(false);
   const [editId, setEdit] = useStateX(null);
@@ -490,6 +491,7 @@ function DispatchScreen({ lang, money, setView }) {
       if (d && d.orderId && d.type === 'delivery') {
         const order = D.orders.find(o => o.id === d.orderId);
         if (order && order.status === 'ready') {
+          if (window.SAFI_STORE.deliveredFromDispatch) window.SAFI_STORE.deliveredFromDispatch(d.orderId, d.rider);
           window.SAFI_STORE.updateOrder(d.orderId, { status: 'collected' });
           toast(`Order ${orderNo(d.orderId)} marked Collected`);
         }
@@ -511,10 +513,13 @@ function DispatchScreen({ lang, money, setView }) {
         title="Pickup & Delivery"
         subtitle="Schedule pickups from customers and deliveries back to them. Assign a rider, track status."
         right={<>
+          <Button kind={showHo ? 'primary' : 'ghost'} icon="rider" onClick={() => setShowHo(!showHo)}>Hand-overs</Button>
           <Button kind="ghost" icon="pickup" onClick={() => openAdd('pickup')}>Schedule pickup</Button>
           <Button kind="primary" icon="truck" onClick={() => openAdd('delivery')}>Schedule delivery</Button>
         </>}
       />
+
+      {showHo && window.HandOversCard ? <div style={{ marginBottom: 16 }}><window.HandOversCard setView={setView} setActiveOrderId={setActiveOrderId}/></div> : null}
 
       <div className="safi-grid safi-grid--3">
         <button className={`safi-stat safi-stat--issue ${statusFilter === 'scheduled' ? 'is-selected' : ''}`} style={{ borderLeftColor: 'var(--amber)', textAlign: 'left', cursor: 'pointer' }} onClick={() => setStatusFilter('scheduled')}>

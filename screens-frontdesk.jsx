@@ -968,6 +968,12 @@ function AddCustomerModal({ open, onClose, onCreated }) {
     if (!name.trim()) { toast('Name required', 'error'); return; }
     if (String(phone || '').replace(/\D/g, '').replace(/^0+/, '').length < 9) { toast('Phone number is required (9 digits, e.g. 712 345 678)', 'error'); return; }
     const fullPhone = phone ? phone.trim() : '';
+    const same = window.SAFI_STORE.findByPhone(prefix, fullPhone);
+    if (same) {
+      toast(`${prefix} ${same.phone} already belongs to ${same.name}. Using ${same.name}.`, 'error', 6000);
+      onCreated?.(same);
+      return;
+    }
     const c = window.SAFI_STORE.addCustomer({
       name: name.trim(), phone: fullPhone, prefix, group,
       location: residence.trim(),
@@ -1025,7 +1031,7 @@ function StageTrail({ order }) {
   const alert = timed && at && stageAlert(order.status, mins);
   return (
     <div className="safi-stage1">
-      <span className={`safi-stage1__b${alert ? ' is-alert' : ''}`} style={alert ? { '--safi-flash': machineTimers().flash + 's' } : null}><StatusBadge status={order.status} mark={collectMark(order)}/></span>
+      <span className={`safi-stage1__b${alert ? ' is-alert' : ''}`} style={alert ? { '--safi-flash': machineTimers().flash + 's' } : null}><StatusBadge status={order.status} mark={collectMark(order)}/>{needsHandover(order) && <HandoverFlag o={order}/>}</span>
       {order.status !== 'collected' && <span className="safi-stage1__t safi-mono">{at ? hmOf(at) : '—'}</span>}
       {timed && at && <span className="safi-stage1__d">{durTxt(Date.now() - new Date(at))}</span>}
     </div>
@@ -1033,14 +1039,31 @@ function StageTrail({ order }) {
 }
 
 // ─── Orders queue ─────────────────────────────────────────────────────────
+// Ready, and nobody recorded as taking it out yet (or sent with a rider, not confirmed).
+function needsHandover(o) {
+  return !!o && o.status === 'ready' && (!o.handover || o.handover.how === 'none' || (o.handover.how === 'rider' && !o.handover.deliveredAt));
+}
+function HandoverFlag({ o }) {
+  const h = o.handover;
+  const D = window.SAFI_STORE.get();
+  const tip = h && h.how === 'rider' && !h.deliveredAt
+    ? `With ${((D.staff || []).find(s => s.id === h.by) || {}).name || 'a rider'}: mark delivered once done`
+    : 'Hand-over due: record Collected at the shop or Send with a rider';
+  return <span className={`safi-hoflag${h && h.how === 'rider' ? ' safi-hoflag--out' : ''}`} title={tip}>⚑</span>;
+}
+
 function OrdersQueue({ setView, setActiveOrderId, lang, money, role }) {
   const D = useStore();
-  const [filter, setFilter] = useStateFD('all'); // default: every order for the chosen day, collected included
-  const [q, setQ] = useStateFD('');
+  // Coming back to Orders from another screen keeps the last filters (same day only;
+  // a new day starts again on Today).
+  const ui0 = (() => { const u = window.__safiOrdersUI; return u && u.day === SAFI_TIME.day() && !window.__safiPreset ? u : null; })();
+  const [filter, setFilter] = useStateFD(ui0 ? ui0.filter : 'all'); // default: every order for the chosen day, collected included
+  const [q, setQ] = useStateFD(ui0 ? ui0.q : '');
   const [preset, setPreset] = useStateFD(() => { const p = window.__safiPreset; window.__safiPreset = null; return p && p.kind !== 'collectedToday' ? p : null; });
-  const [dateFilter, setDateFilter] = useStateFD(() => preset ? '' : SAFI_TIME.day()); // default: today; empty = any date
+  const [dateFilter, setDateFilter] = useStateFD(() => preset ? '' : ui0 ? ui0.dateFilter : SAFI_TIME.day()); // default: today; empty = any date
 
-  const [payFilter, setPayFilter] = useStateFD('any');
+  const [payFilter, setPayFilter] = useStateFD(ui0 ? ui0.payFilter : 'any');
+  useEffectFD(() => { window.__safiOrdersUI = { day: SAFI_TIME.day(), filter, q, dateFilter, payFilter }; }, [filter, q, dateFilter, payFilter]);
   const nowMs = Date.now();
   const filtered = D.orders.filter(o => {
     // Reminders-deck shortcut
@@ -1060,7 +1083,7 @@ function OrdersQueue({ setView, setActiveOrderId, lang, money, role }) {
       const d10 = String(o.in || '').slice(0, 10);
       if (!owes && !d10.startsWith(SAFI_TIME.day().slice(0, 7)) && d10 < SAFI_TIME.daysAgo(30)) return false;
     }
-    else if (dateFilter && !o.in.startsWith(dateFilter)) return false;
+    else if (dateFilter && payFilter !== 'handover' && !o.in.startsWith(dateFilter)) return false;
     // Payment / collection filter
     const bal = (o.total || 0) - (o.paid || 0);
     if (payFilter === 'unpaid' && !((o.paid || 0) === 0 && (o.total || 0) > 0)) return false;
@@ -1068,6 +1091,7 @@ function OrdersQueue({ setView, setActiveOrderId, lang, money, role }) {
     if (payFilter === 'paid' && bal > 0) return false;
     if (payFilter === 'uncollected' && o.status === 'collected') return false;
     if (payFilter === 'waiting' && o.status !== 'ready') return false;
+    if (payFilter === 'handover' && !needsHandover(o)) return false;
     // Search
     if (q) {
       const c = D.customers.find(x => x.id === o.customer);
@@ -1153,6 +1177,7 @@ function OrdersQueue({ setView, setActiveOrderId, lang, money, role }) {
           {[['any', 'All'], ['unpaid', 'Unpaid'], ['partial', 'Part-paid'], ['paid', 'Paid'], ['uncollected', 'Uncollected'], ['waiting', 'Ready, not collected']].map(([k, l]) => (
             <button key={k} className={`safi-chip ${payFilter === k ? 'is-active' : ''}`} onClick={() => setPayFilter(k)}>{l}</button>
           ))}
+          {(() => { const n = D.orders.filter(needsHandover).length; return n ? <button className={`safi-chip safi-chip--flag ${payFilter === 'handover' ? 'is-active' : ''}`} onClick={() => setPayFilter('handover')} title="Ready orders with nobody recorded as taking them out (any date)">⚑ Hand-over due · {n}</button> : null; })()}
         </div>
         <div className="safi-toolbar">
           <div className="safi-cust-pick__search safi-cust-pick__search--inline">
@@ -1229,15 +1254,13 @@ function OrderDetail({ orderId, setView, setActiveOrderId, lang, money, role }) 
   const parent = o.rewashOf ? D.orders.find(x => x.id === o.rewashOf) : null;
   const rewashChild = o.rewashedBy ? D.orders.find(x => x.id === o.rewashedBy) : null;
 
+  // Called by the Hand-over card once the store has recorded who took the order out.
   function markCollected() {
-    const balance = (o.total || 0) - (o.paid || 0);
-    if (balance > 0) { toast(`Balance ${money(balance)} still due. Collect payment before marking Collected.`, 'error'); return; }
-    window.SAFI_STORE.updateOrder(o.id, { status: 'collected' });
+    const balance = 0;
     window.SAFI_STORE.logRelease({
       orderId: o.id, tag: o.tag || '',
       releasedTo: c?.name || o.id, balanceAtRelease: balance,
     });
-    toast('Order marked Collected', 'success');
     // Mandatory SMS for collection
     if (c && c.phone && (((D.settings && D.settings.smsStages) || {}).collected !== false)) {
       const tpl = (D.smsTemplates || {}).collected || 'Hi {name}, your order {id} has been collected. Asante, karibu tena!';
@@ -1288,8 +1311,8 @@ function OrderDetail({ orderId, setView, setActiveOrderId, lang, money, role }) 
         <div className={`safi-stepper${(o.status === 'holding' || o.status === 'finalhold' || window.SAFI_STORE.stageTimes(o.id).holding || window.SAFI_STORE.stageTimes(o.id).finalhold) ? ' has-hold' : ''}${holdFront === 'h' ? ' front-h' : ''}`} onClick={e => { const h = e.target.closest && e.target.closest('.safi-stepper__hold'); if (!h) return; setHoldFront(h.classList.contains('safi-stepper__hold--fh') ? 'fh' : 'h'); }}>
           {stages.map((s, i) => (
             <div key={s} className={`safi-stepper__node ${i < curIdx ? 'is-done' : i === curIdx ? 'is-cur' : ''} ${(s === 'collected' && o.status === 'ready') ? 'is-clickable' : ''}`}
-                 onClick={() => { if (s === 'collected' && o.status === 'ready') markCollected(); }}
-                 title={s === 'collected' && o.status === 'ready' ? 'Click to mark as Collected' : ''}>
+                 onClick={() => { if (s === 'collected' && o.status === 'ready') { const h = document.getElementById('safi-handover'); h && h.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }}
+                 title={s === 'collected' && o.status === 'ready' ? 'Hand it over in the Hand-over card below' : ''}>
               <div className="safi-stepper__dot">
                 {i < curIdx ? <Icon name="check" size={14} stroke="#fff"/> : <span>{i + 1}</span>}
               </div>
@@ -1309,20 +1332,16 @@ function OrderDetail({ orderId, setView, setActiveOrderId, lang, money, role }) 
             </div>
           ))}
         </div>
-        {o.status === 'ready' && (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, marginTop: 14 }}>
-            <Button kind="primary" icon="check" onClick={markCollected}>Mark as Delivered/Collected</Button>
-            <div className={`safi-collect-hint${(o.paid || 0) >= (o.total || 0) && (o.total || 0) > 0 ? ' is-paid' : ''}`}>
-              <Icon name="alert" size={14}/>
-              <span>
-                {(o.paid || 0) >= (o.total || 0) && (o.total || 0) > 0
-                  ? <><b>Paid in full.</b> Mark as Delivered/Collected only once the clothes have left the shop with the customer, or the rider has delivered them.</>
-                  : <><b>Mark as Delivered/Collected</b> only once the clothes have left the shop with the customer, or the rider has delivered them, and payment is complete. Balance due: {`KES ${Math.max(0, (o.total || 0) - (o.paid || 0)).toLocaleString('en-KE')}`}.</>}
-              </span>
-            </div>
-          </div>
-        )}
       </Card>
+
+      {o.status === 'ready' && !(o.handover && o.handover.how === 'rider' && !o.handover.deliveredAt) && (
+        <div className="safi-hobar">
+          <Icon name="alert" size={16}/>
+          <span><b>Ready{(o.total || 0) - (o.paid || 0) <= 0 ? ' · paid' : ''}.</b> When it leaves the shop, record who took it out.</span>
+          <button className="safi-hobar__b" onClick={() => window.dispatchEvent(new CustomEvent('safi-handover', { detail: 'shop' }))}><Icon name="home" size={14}/>Collected at the shop</button>
+          <button className="safi-hobar__b" onClick={() => window.dispatchEvent(new CustomEvent('safi-handover', { detail: 'rider' }))}><Icon name="rider" size={14}/>Send with a rider</button>
+        </div>
+      )}
 
       <div className="safi-grid safi-grid--2-1">
         <div className="safi-stack">
@@ -1346,6 +1365,7 @@ function OrderDetail({ orderId, setView, setActiveOrderId, lang, money, role }) 
             </div>
           </Card>
           <OrderNotes order={o}/>
+          <HandOverCard o={o} c={c} money={money} onCollected={markCollected}/>
         </div>
 
         <div className="safi-stack">
@@ -1372,7 +1392,7 @@ function OrderDetail({ orderId, setView, setActiveOrderId, lang, money, role }) 
             <div className="safi-paybox">
               <div className="safi-paybox__row"><span>{t('total', lang)}</span><b className="safi-mono">{money(o.total)}</b></div>
               <div className="safi-paybox__row"><span>{t('paid', lang)}</span><b className="safi-mono">{money(o.paid)}</b></div>
-              <div className="safi-paybox__row safi-paybox__row--balance"><span>{t('balance', lang)}</span><b className="safi-mono">{money(o.total - o.paid)}</b></div>
+              <div className="safi-paybox__row safi-paybox__row--balance"><span>{o.total - o.paid < 0 ? 'Credit (for next orders)' : t('balance', lang)}</span><b className="safi-mono">{money(Math.abs(o.total - o.paid))}</b></div>
               {(() => { const ps = D.payments.filter(p => p.order === o.id); return ps.length ? (
                 <div className="safi-paylist">
                   {ps.map(p => <div key={p.id} className="safi-paylist__r"><button className="safi-paylist__m" title={p.verified ? 'Verified — cannot change' : 'Wrong method? Tap to switch M-Pesa / Bank'} disabled={p.verified} onClick={() => { const m = p.method === 'bank' ? 'mpesa' : 'bank'; window.SAFI_STORE.setPaymentMethod(p.id, m); toast(`Changed to ${m === 'bank' ? 'Bank' : 'M-Pesa'}`); }}><MethodBadge method={p.method}/>{!p.verified && <span className="safi-paylist__sw">⇄</span>}</button><span className="safi-mono">{p.txn || '—'}</span><span className="safi-cell-sub">{dm(p.date)}</span><b className="safi-mono">{money(p.amount)}</b></div>)}
@@ -1388,7 +1408,7 @@ function OrderDetail({ orderId, setView, setActiveOrderId, lang, money, role }) 
       </div>
 
       <PaymentModal open={showPay} onClose={() => setShowPay(false)}
-        orderId={o.id} suggested={o.total - o.paid}
+        orderId={o.id} suggested={o.total - o.paid} onCollected={markCollected}
         customerName={c?.name || orderNo(o.id)}/>
 
       <RewashModal open={showRewash} onClose={() => setShowRewash(false)} order={o} isManagement={isManagement}
@@ -1423,6 +1443,318 @@ function OrderDetail({ orderId, setView, setActiveOrderId, lang, money, role }) 
 // October 2026 was the testing month. The Running bill counts orders from 1 Nov onwards.
 // Balances due is looked at by month: this month and last month (Nov | Oct now,
 // Dec | Nov in December). Opens on this month.
+// One M-Pesa/bank payment split over several orders (or kept partly as credit) is several
+// ledger lines with the same code. The statement shows it once, so compare the statement
+// amount with the total of those lines, not with one line.
+window.safiCodeTotal = safiCodeTotal;
+function safiCodeTotal(p) {
+  const code = String(p.txn || '').trim().toUpperCase();
+  if (!code) return Number(p.amount) || 0;
+  const t0 = new Date(String(p.date || '').replace(' ', 'T'));
+  return Math.round((window.SAFI_STORE.get().payments || []).filter(q => String(q.txn || '').trim().toUpperCase() === code && q.method === p.method
+    && Math.abs(new Date(String(q.date || '').replace(' ', 'T')) - t0) <= 600e3).reduce((a, q) => a + (Number(q.amount) || 0), 0));
+}
+
+// ─── Hand-over (order detail) ─────────────────────────────────────────────
+// Who took the order out. Collected at the shop: the attendant on duty is recorded as
+// "Handed over by". Sent with a rider: the attendant picks the rider and is recorded as
+// "Assigned by"; the order shows Out for delivery until someone marks it delivered.
+function HandOverCard({ o, c, money, onCollected }) {
+  const D = useStore();
+  const S = window.SAFI_STORE;
+  const [mode, setMode] = useStateFD(''); // '' | 'shop' | 'rider' | 'paid' | 'fail'
+  const [why, setWhy] = useStateFD('');
+  const [whyNote, setWhyNote] = useStateFD('');
+  const [pick, setPick] = useStateFD('');
+  const name = (id) => (D.staff.find(s => s.id === id) || {}).name || '—';
+  const when = (v) => { const x = String(v || ''); return x.length >= 16 ? `${dm(x)}` : x; };
+  const duty = S.onDutyId();
+  const active = D.staff.filter(s => s.active !== false && !/director|manager|owner/i.test(s.role || ''));
+  const riders = active.filter(s => /rider/i.test(s.role || ''));
+  const riderList = riders.length ? riders : active;
+  const h = o.handover || null;
+  const balance = Math.max(0, (o.total || 0) - (o.paid || 0));
+  const out = h && h.how === 'rider' && !h.deliveredAt && o.status !== 'collected';
+  // Rider collected the balance at the door: record it, then mark delivered.
+  const [pm, setPm] = useStateFD('mpesa');
+  const [pAmt, setPAmt] = useStateFD(0);
+  const [pTxn, setPTxn] = useStateFD('');
+  function paidAndDelivered() {
+    const amt = Math.round(Number(pAmt) || 0);
+    if (amt < balance) { toast(`The full balance ${money(balance)} is needed to mark it delivered`, 'error'); return; }
+    if (pm !== 'cash' && String(pTxn || '').trim().length < 5) { toast('Transaction code needs at least 5 characters (ideally the last 5)', 'error'); return; }
+    S.recordPayment({ orderId: o.id, method: pm, amount: amt, txn: pTxn, customer: c ? c.name : o.id });
+    if (!S.markDelivered(o.id)) { toast('Payment recorded, but it could not be marked delivered', 'error'); setMode(''); return; }
+    onCollected && onCollected();
+    toast(`${money(amt)} recorded · marked delivered`, 'success');
+    setMode('');
+  }
+  // The Ready banner at the top of the order page opens the same steps.
+  useEffectFD(() => {
+    const f = (e) => { if (e.detail === 'shop') openShop(); else if (e.detail === 'rider') openRider(); };
+    window.addEventListener('safi-handover', f);
+    return () => window.removeEventListener('safi-handover', f);
+  });
+  function openRider() { setPick((h && h.how === 'rider' && h.by) || riderList[0]?.id || ''); setMode('rider'); }
+  function openShop() { setPick(duty || active[0]?.id || ''); setMode('shop'); }
+  function sendOut() {
+    if (!duty) { toast('Set the attendant on duty first: they are recorded as Assigned by', 'error'); return; }
+    if (!pick) { toast('Pick the rider', 'error'); return; }
+    if (pick === duty) { toast(`${name(pick)} is the attendant on duty: a rider cannot assign themselves. Set the attendant on duty first.`, 'error'); return; }
+    S.sendWithRider(o.id, pick);
+    toast(`${name(pick)} is taking ${orderNo(o.id)} out`, 'success');
+    setMode('');
+  }
+  function shopDone() {
+    if (!S.onDutyId()) { toast('Set the attendant on duty first', 'error'); return; }
+    if (balance > 0) { toast(`Balance ${money(balance)} still due. Collect payment first.`, 'error'); return; }
+    if (!S.collectAtShop(o.id, pick)) { toast('Could not mark it collected', 'error'); return; }
+    onCollected && onCollected();
+    toast('Collected at the shop', 'success');
+    setMode('');
+  }
+  function delivered() {
+    if (!S.onDutyId()) { toast('Set the attendant on duty first: they are recorded as marking it delivered', 'error'); return; }
+    if (balance > 0) { setPm('mpesa'); setPAmt(balance); setPTxn(''); setMode('paid'); return; }
+    if (!S.markDelivered(o.id)) { toast('Could not mark it delivered', 'error'); return; }
+    onCollected && onCollected();
+    toast('Marked delivered', 'success');
+  }
+  let body;
+  if (o.status === 'collected') {
+    if (h && h.how === 'rider') body = (
+      <div className="safi-ho safi-ho--done"><Icon name="rider" size={20}/><div><b>Delivered by {name(h.by)}</b>
+        <div className="safi-ho__m">Assigned by <em>{name(h.assignedBy)}</em> · {when(h.at)}{h.deliveredAt ? <><br/>Marked delivered by <em>{name(h.markedBy)}</em> · {when(h.deliveredAt)}</> : null}</div></div></div>);
+    else if (h && h.how === 'shop') body = (
+      <div className="safi-ho safi-ho--done"><Icon name="home" size={20}/><div><b>Collected at the shop</b>
+        <div className="safi-ho__m">Handed over by <em>{name(h.by)}</em> · {when(h.at)}</div></div></div>);
+    else { const r = (D.releases || []).find(x => x.order === o.id); body = (
+      <div className="safi-ho safi-ho--done"><Icon name="check" size={20}/><div><b>Collected</b>
+        <div className="safi-ho__m">{r && r.staff ? <>Released by <em>{name(r.staff)}</em> · {r.atLabel ? dm(r.atLabel) : ''}</> : 'Before hand-over tracking (v2.6.7).'}</div></div></div>); }
+  } else if (out) {
+    body = (<>
+      <div className="safi-ho safi-ho--out"><Icon name="rider" size={20}/><div><b>Out for delivery · with {name(h.by)}</b>
+        <div className="safi-ho__m">Assigned by <em>{name(h.assignedBy)}</em> · {when(h.at)}</div>
+        <button className="safi-rowlink" onClick={openRider}>Change rider</button></div></div>
+      <div className="safi-ho__btns">
+        <Button kind="primary" full icon="check" onClick={delivered}>Mark delivered</Button>
+        <Button kind="ghost" full icon="alert" onClick={() => { setWhy(''); setWhyNote(''); setMode('fail'); }}>Not delivered</Button>
+      </div>
+      {balance > 0 && <div className="safi-cell-sub">Balance <b className="safi-rb__owe">{money(balance)}</b> to be paid on delivery. Mark delivered asks for the payment code.</div>}
+    </>);
+  } else if (o.status === 'ready') {
+    body = (<>
+      <div className="safi-ho__btns">
+        <button className="safi-ho__b" onClick={openShop}><Icon name="home" size={18}/><b>Collected at the shop</b><span>Customer picks it up here</span></button>
+        <button className="safi-ho__b" onClick={openRider}><Icon name="rider" size={18}/><b>Send with a rider</b><span>Pick the rider taking it out</span></button>
+      </div>
+      <div className="safi-cell-sub">{balance > 0 ? <>Balance <b className="safi-rb__owe">{money(balance)}</b>. <b>At the shop:</b> must be paid before it is collected. <b>With a rider:</b> Rider to collect balance due upon delivery.</> : 'Paid in full.'}</div>
+    </>);
+  } else {
+    body = <div className="safi-cell-sub">Available once the order is Ready.</div>;
+  }
+  const tries = (o.handover && o.handover.attempts) || [];
+  function notDelivered() {
+    const r = why === 'Other' ? whyNote.trim() : (why + (whyNote.trim() ? ` · ${whyNote.trim()}` : ''));
+    if (!why || (why === 'Other' && !whyNote.trim())) { toast('Say why it was not delivered', 'error'); return; }
+    S.failedDelivery(o.id, r);
+    toast(`${orderNo(o.id)} back in the shop: ${r}`, 'success');
+    setMode('');
+  }
+  return (
+    <Card title="Hand-over" action={out ? <span className="safi-tag safi-tag--amber">Out for delivery</span> : null}>
+      <div id="safi-handover" className="safi-ho__wrap">{body}
+        {tries.length > 0 && <div className="safi-ho__tries">
+          <b>{tries.length} failed deliver{tries.length === 1 ? 'y' : 'ies'}</b>
+          {tries.map((t, i) => <div key={i}>{dm(t.backAt)} · {name(t.rider)} · {t.reason || '—'}</div>)}
+        </div>}
+      </div>
+      <Modal open={mode === 'fail'} onClose={() => setMode('')} title={`Not delivered · ${orderNo(o.id)}`}
+        footer={<><Button kind="ghost" onClick={() => setMode('')}>Cancel</Button><Button kind="primary" icon="check" onClick={notDelivered}>Back in the shop</Button></>}>
+        <div className="safi-form">
+          <div className="safi-cell-sub">{h && h.by ? name(h.by) : 'The rider'} brought it back. The order goes back to waiting for a hand-over.</div>
+          <label>Why?
+            <div className="safi-ho__why">
+              {['Client not in', 'Wrong address', 'Client asked for another day', 'Client did not pay', 'Other'].map(r => <button key={r} className={`safi-chip ${why === r ? 'is-active' : ''}`} onClick={() => setWhy(r)}>{r}</button>)}
+            </div></label>
+          <label>{why === 'Other' ? 'Reason' : 'Note (optional)'}<input className="safi-input" value={whyNote} onChange={e => setWhyNote(e.target.value)} placeholder="e.g. Will deliver Saturday morning"/></label>
+        </div>
+      </Modal>
+      <Modal open={mode === 'rider'} onClose={() => setMode('')} title={`${out ? 'Change rider' : 'Send with a rider'} · ${orderNo(o.id)}`}
+        footer={<><Button kind="ghost" onClick={() => setMode('')}>Cancel</Button><Button kind="primary" icon="rider" onClick={sendOut}>Send out</Button></>}>
+        <div className="safi-form">
+          {c && <div className="safi-cell-sub">{c.name}{c.location ? ` · ${c.location}` : ''}</div>}
+          <label>Rider taking it out
+            <select className="safi-input" value={pick} onChange={e => setPick(e.target.value)}>
+              {riderList.map(s => <option key={s.id} value={s.id}>{s.name}{s.role ? ` · ${s.role}` : ''}</option>)}
+            </select></label>
+          <label>Assigned by
+            <div className="safi-ho__lock">{duty ? <><b>{name(duty)}</b><span>on duty · {dm(SAFI_TIME.stamp())}</span></> : <span className="safi-rb__owe">Nobody is on duty. Set the attendant on duty first.</span>}</div></label>
+        </div>
+      </Modal>
+      <Modal open={mode === 'paid'} onClose={() => setMode('')} title={`Payment at delivery · ${orderNo(o.id)}`}
+        footer={<><Button kind="ghost" onClick={() => setMode('')}>Cancel</Button><Button kind="primary" icon="check" onClick={paidAndDelivered}>Record & mark delivered</Button></>}>
+        <div className="safi-form">
+          <div className="safi-cell-sub">Record the balance of <b>{money(balance)}</b>{c ? ` paid by ${c.name}` : ''} (to the paybill, or to the rider).</div>
+          <label>Method
+            <div className="safi-seg safi-seg--full">
+              {['mpesa', 'bank', 'cash'].map(m => <button key={m} className={`safi-seg__btn ${pm === m ? 'is-active' : ''}`} onClick={() => setPm(m)}>{m === 'mpesa' ? 'M-Pesa' : m === 'bank' ? 'Bank' : 'Cash'}</button>)}
+            </div></label>
+          <label>Amount (KES)<input type="number" className="safi-input safi-mono" value={pAmt} onChange={e => setPAmt(parseFloat(e.target.value) || 0)}/></label>
+          <label>{pm === 'mpesa' ? 'M-Pesa transaction code' : pm === 'bank' ? 'Bank reference' : 'Cash reference (optional)'}
+            <input className="safi-input safi-mono" maxLength={20} value={pTxn} onChange={e => setPTxn(e.target.value.toUpperCase().replace(/\s/g, ''))} placeholder={pm === 'cash' ? 'e.g. delivery note no.' : 'Last 5, e.g. KL2M9'}/></label>
+        </div>
+      </Modal>
+      <Modal open={mode === 'shop'} onClose={() => setMode('')} title={`Collected at the shop · ${orderNo(o.id)}`}
+        footer={<><Button kind="ghost" onClick={() => setMode('')}>Cancel</Button><Button kind="primary" icon="check" onClick={shopDone}>Mark collected</Button></>}>
+        <div className="safi-form">
+          {c && <div className="safi-cell-sub">{c.name} picks it up at the counter.</div>}
+          <label>Handed over by
+            <select className="safi-input" value={pick} onChange={e => setPick(e.target.value)}>
+              {active.map(s => <option key={s.id} value={s.id}>{s.name}{s.id === duty ? ' (on duty)' : ''}</option>)}
+            </select></label>
+          <div className="safi-cell-sub">Defaults to the attendant on duty.</div>
+        </div>
+      </Modal>
+    </Card>
+  );
+}
+
+// Hand-overs as a PDF, saved as "Hand over report" (same rows as on screen).
+function downloadHandoverReport({ rows, D, P, who, totals }) {
+  const esc = (x) => String(x ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const name = (id) => ((D.staff || []).find(s => s.id === id) || {}).name || '—';
+  const cust = (o) => ((D.customers || []).find(c => c.id === o.customer) || {}).name || '';
+  const dt = (v) => { const x = String(v || ''); return x.length >= 16 ? `${x.slice(8, 10)}-${x.slice(5, 7)}-${x.slice(0, 4)} ${x.slice(11, 16)}` : x; };
+  const dd = (v) => String(v || '').split('-').reverse().join('-');
+  const st = D.settings || {};
+  const shop = st.shopName || 'Vazi Safi Laundry';
+  const now = new Date();
+  const printed = now.toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric' }) + ', ' + SAFI_TIME.stamp(now).slice(11, 16);
+  const period = `${P.label} (${dd(P.from)} – ${dd(P.to)})`;
+  const cnt = (f) => rows.filter(f).length;
+  const open = (o) => !o.handover || o.handover.how === 'none';
+  const body = rows.map(o => {
+    const h = o.handover; const tries = (h && h.attempts) || [];
+    const fail = tries.length ? `<br><small class="w">${tries.length} failed: ${esc(tries.map(t => `${t.reason || '—'} (${name(t.rider).split(' ')[0]}, ${dt(t.backAt)})`).join('; '))}</small>` : '';
+    const how = open(o) ? '<span class="w">Waiting</span>' : h.how === 'shop' ? 'At shop' : (h.deliveredAt || o.status === 'collected') ? 'Delivered' : 'Out';
+    const bal = Math.max(0, (o.total || 0) - (o.paid || 0));
+    const out = open(o) ? `${bal > 0 ? `Balance ${hoMoney(bal)}` : 'Paid'}${fail}` : h.how === 'shop' ? `—${fail}` : `<b>${esc(name(h.by))}</b><br><small>${h.deliveredAt ? `delivered ${esc(dt(h.deliveredAt))}` : `out since ${esc(dt(h.at))}`}</small>${fail}`;
+    const by = open(o) ? '<small>Not recorded yet</small>' : `${h.how === 'shop' ? 'Handed over by' : 'Assigned by'} ${esc(name(h.how === 'shop' ? h.by : h.assignedBy))}<br><small>${esc(dt(h.at))}</small>`;
+    return `<tr><td><b>${esc(orderNo(o.id))}</b><br><small>${esc(cust(o))}</small></td><td>${esc(dt(o.in))}</td><td>${how}</td><td>${out}</td><td>${by}</td></tr>`;
+  }).join('');
+  const rt = (totals || []).map(r => `<tr><td><b>${esc(name(r.id))}</b></td><td class="n">${r.delivered}</td><td class="n">${r.out}</td><td class="n">${r.failed}</td></tr>`).join('');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Hand over report</title><style>
+@page{size:A4;margin:14mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:Arial,Helvetica,sans-serif;color:#1d1730;font-size:11.5px}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #5C2D91;padding-bottom:10px;margin-bottom:12px}.hd .logo{height:90px;width:auto}.hd h1{margin:0;color:#5C2D91}.r{text-align:right}.ttl{font-size:18px;letter-spacing:.04em}small,.m{color:#5b5670}
+.sum{display:flex;gap:8px;margin:8px 0 12px}.sum div{flex:1;border:1px solid #e6e2ef;border-radius:8px;padding:7px 9px}.sum span{display:block;font-size:9.5px;text-transform:uppercase;color:#5b5670}.sum b{font-size:15px}
+h2{font-size:13px;margin:14px 0 6px}table{width:100%;border-collapse:collapse}th,td{padding:6px 7px;border-bottom:1px solid #e6e2ef;text-align:left;vertical-align:top}th{background:#f3f0f8;font-size:10px;text-transform:uppercase}td.n,th.n{text-align:right}.w{color:#c2410c;font-weight:700}.ft{margin-top:16px;text-align:center;font-size:10px;color:#5b5670}
+</style></head><body>
+<div class="hd"><div>${window.VAZI_LOGO_LETTERHEAD || window.VAZI_LOGO_LOCKUP ? `<img class="logo" src="${window.VAZI_LOGO_LETTERHEAD || window.VAZI_LOGO_LOCKUP}">` : `<h1>${esc(shop)}</h1>`}</div><div class="r"><b class="ttl">HAND OVER REPORT</b><div class="m">${esc(period)} · ${esc(who)}</div><div class="m">Printed ${esc(printed)}</div></div></div>
+<div class="sum"><div><span>Delivered by riders</span><b>${cnt(o => !open(o) && o.handover.how === 'rider' && (o.handover.deliveredAt || o.status === 'collected'))}</b></div><div><span>Out with riders</span><b>${cnt(o => !open(o) && o.handover.how === 'rider' && !o.handover.deliveredAt && o.status !== 'collected')}</b></div><div><span>Collected at shop</span><b>${cnt(o => !open(o) && o.handover.how === 'shop')}</b></div><div><span>Waiting (not recorded)</span><b style="color:#c2410c">${cnt(open)}</b></div></div>
+${rt ? `<h2>By rider</h2><table><thead><tr><th>Rider</th><th class="n">Delivered</th><th class="n">Still out</th><th class="n">Failed</th></tr></thead><tbody>${rt}</tbody></table>` : ''}
+<h2>Orders</h2><table><thead><tr><th>Order</th><th>Order date</th><th>How</th><th>Taken out by</th><th>Assigned / handed over by</th></tr></thead><tbody>${body || '<tr><td colspan="5" class="m">No hand-overs in this period.</td></tr>'}</tbody></table>
+<p class="ft">${esc(shop)} · Hand over report</p></body></html>`;
+  safiSavePdf(html, 'Hand over report');
+}
+// Save an HTML page as a PDF: straight to Downloads in the desktop app, else the print window.
+function safiSavePdf(html, fname) {
+  if (window.lms && window.lms.savePdf) {
+    window.lms.savePdf(html, fname).then(r => {
+      if (r && r.ok) toast(`Saved ${fname}.pdf in Downloads`, 'success');
+      else toast('Could not save the PDF: ' + ((r && r.reason) || 'unknown error'), 'error');
+    }).catch(e => toast('Could not save the PDF: ' + (e.message || e), 'error'));
+    return;
+  }
+  const old = document.getElementById('safi-stmt-frame'); if (old) old.remove();
+  const fr = document.createElement('iframe');
+  fr.id = 'safi-stmt-frame';
+  fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(fr);
+  const doc = fr.contentWindow.document; doc.open(); doc.write(html); doc.close();
+  const prev = document.title; document.title = fname;
+  const restore = () => { document.title = prev; window.removeEventListener('afterprint', restore); };
+  window.addEventListener('afterprint', restore);
+  setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { toast('Could not open the print window', 'error'); } setTimeout(restore, 4000); }, 300);
+  toast(`Choose "Save as PDF" · file name ${fname}`);
+}
+
+// Hand-over helpers shared by the list and its PDF.
+const hoOpen = (o) => !o.handover || o.handover.how === 'none';           // nobody recorded yet
+const hoMoney = (n) => 'KES ' + Math.round(Number(n) || 0).toLocaleString('en-KE');
+function hoPeriod(per) {
+  const today = SAFI_TIME.day();
+  if (per === 'month') return { from: today.slice(0, 7) + '-01', to: today, label: 'This month' };
+  if (per === 'last') { const d = new Date(); const a = new Date(d.getFullYear(), d.getMonth() - 1, 1), b = new Date(d.getFullYear(), d.getMonth(), 0); return { from: SAFI_TIME.day(a), to: SAFI_TIME.day(b), label: 'Last month' }; }
+  const n = Number(per) || 7;
+  return { from: SAFI_TIME.day(new Date(Date.now() - (n - 1) * 864e5)), to: today, label: n === 1 ? 'Today' : `Last ${n} days` };
+}
+// Per rider: deliveries, still out, failed attempts.
+function hoRiderTotals(D, from, to) {
+  const t = {};
+  const get = (id) => (t[id] = t[id] || { id, delivered: 0, out: 0, failed: 0 });
+  for (const o of D.orders) {
+    const h = o.handover; if (!h) continue;
+    if (h.how === 'rider') {
+      const d = String(h.deliveredAt || h.at || '').slice(0, 10);
+      if (d >= from && d <= to) {
+        if (h.deliveredAt || o.status === 'collected') get(h.by).delivered++;
+        else get(h.by).out++;
+      }
+    }
+    for (const a of h.attempts || []) { const d = String(a.backAt || '').slice(0, 10); if (d >= from && d <= to) get(a.rider).failed++; }
+  }
+  return Object.values(t).filter(x => x.id);
+}
+
+// Hand-overs list (Pickup & Delivery, Rider notes): who took each order out, who assigned them,
+// money riders collected, failed deliveries, and orders still waiting.
+function HandOversCard({ setView, setActiveOrderId }) {
+  const D = useStore();
+  const [who, setWho] = useStateFD('all');
+  const [per, setPer] = useStateFD(7);
+  const name = (id) => (D.staff.find(s => s.id === id) || {}).name || '—';
+  const P = hoPeriod(per);
+  const inP = (v) => { const d = String(v || '').slice(0, 10); return d >= P.from && d <= P.to; };
+  const rows = D.orders.filter(o => o.handover && o.handover.how !== 'none' && inP(o.handover.deliveredAt || o.handover.at));
+  const waiting = D.orders.filter(o => o.status === 'ready' && hoOpen(o));
+  const riders = [...new Set(rows.filter(o => o.handover.how === 'rider').map(o => o.handover.by))];
+  const byDate = (a, b) => String(b.in || '').localeCompare(String(a.in || '')) || String(b.id).localeCompare(String(a.id));
+  const shown = (who === 'waiting' ? waiting
+    : [...(who === 'all' ? waiting : []), ...rows.filter(o => who === 'all' || (who === 'shop' ? o.handover.how === 'shop' : o.handover.how === 'rider' && o.handover.by === who))]).sort(byDate);
+  const totals = hoRiderTotals(D, P.from, P.to);
+  const cust = (o) => (D.customers.find(c => c.id === o.customer) || {}).name || '';
+  const whoLabel = who === 'all' ? 'All' : who === 'waiting' ? 'Waiting' : who === 'shop' ? 'At shop' : name(who);
+  return (
+    <Card title="Hand-overs · who took each order out" pad={false}
+      action={<div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><div className="safi-seg">{[[1, 'Today'], [7, '7 days'], [30, '30 days'], ['month', 'This month'], ['last', 'Last month']].map(([d, l]) => <button key={d} className={`safi-seg__btn ${per === d ? 'is-active' : ''}`} onClick={() => setPer(d)}>{l}</button>)}</div>
+        <Button kind="ghost" icon="print" onClick={() => downloadHandoverReport({ rows: shown, D, P, who: whoLabel, totals })}>Download PDF</Button></div>}>
+      {totals.length > 0 && <div className="safi-ho__riders">
+        {totals.map(r => <div key={r.id} className="safi-ho__rt"><b>{name(r.id)}</b><span>{r.delivered} delivered{r.out ? ` · ${r.out} out` : ''}{r.failed ? ` · ${r.failed} failed` : ''}</span></div>)}
+      </div>}
+      <div className="safi-ho__filt">
+        {[['all', `All (${rows.length + waiting.length})`], ...(waiting.length ? [['waiting', `⚑ Waiting (${waiting.length})`]] : []), ...riders.map(r => [r, `${name(r).split(' ')[0]} (${rows.filter(o => o.handover.how === 'rider' && o.handover.by === r).length})`]), ['shop', `At shop (${rows.filter(o => o.handover.how === 'shop').length})`]].map(([k, l]) => (
+          <button key={k} className={`safi-chip ${who === k ? 'is-active' : ''}`} onClick={() => setWho(k)}>{l}</button>))}
+      </div>
+      <Table
+        cols={[
+          { label: 'Order', render: o => <span><b className="safi-mono">{orderNo(o.id)}</b><div className="safi-cell-sub">{cust(o)} · {dm(o.in)}</div></span> },
+          { label: 'How', render: o => hoOpen(o) ? <span className="safi-tag safi-tag--red">⚑ Waiting</span> : o.handover.how === 'shop' ? <span className="safi-tag safi-tag--violet">At shop</span> : (o.handover.deliveredAt || o.status === 'collected') ? <span className="safi-tag safi-tag--green">Delivered</span> : <span className="safi-tag safi-tag--amber">Out</span> },
+          { label: 'Taken out by', render: o => { const h = o.handover; const tries = (h && h.attempts) || [];
+              const fail = tries.length ? <div className="safi-ho__fail">{tries.length} failed: {tries[tries.length - 1].reason || '—'} ({name(tries[tries.length - 1].rider).split(' ')[0]}, {dm(tries[tries.length - 1].backAt)})</div> : null;
+              if (hoOpen(o)) return <span className="safi-cell-sub">{(o.total || 0) - (o.paid || 0) > 0 ? `Balance ${hoMoney(o.total - o.paid)}` : 'Paid'} · ready since {dm((window.SAFI_STORE.stageTimes(o.id) || {}).ready || o.in)}{fail}</span>;
+              if (h.how === 'shop') return <span className="safi-cell-sub">—{fail}</span>;
+              return <span><b>{name(h.by)}</b><div className="safi-cell-sub">{h.deliveredAt ? `delivered ${dm(h.deliveredAt)}` : `out since ${dm(h.at)}`}</div>{fail}</span>; } },
+          { label: 'Assigned / handed over by', render: o => hoOpen(o) ? <span className="safi-cell-sub">Not recorded yet</span> : <span>{o.handover.how === 'shop' ? 'Handed over by ' : 'Assigned by '}{name(o.handover.how === 'shop' ? o.handover.by : o.handover.assignedBy)}<div className="safi-cell-sub">{dm(o.handover.at)}</div></span> },
+        ]}
+        rows={shown}
+        onRow={setView && setActiveOrderId ? (r => { setActiveOrderId(r.id); setView('order-detail'); }) : undefined}
+        empty="No hand-overs recorded in this period."
+      />
+    </Card>
+  );
+}
+
 const SAFI_BAL_FROM = '2026-11-01';
 function balMonths() {
   const d = new Date(); const cur = SAFI_TIME.day(d).slice(0, 7);
@@ -1441,105 +1773,202 @@ function BalMonthSwitch({ value, onChange }) {
 const inBalPeriod = (o, period) => period && period !== 'all' ? String(o.in || '').startsWith(period) : String(o.in || '') >= SAFI_BAL_FROM;
 
 // ─── Running bill (order detail) ──────────────────────────────────────────
-// For customers who pay now and then: every order (bill) and every payment in date order,
-// with the balance left after each, plus what is still owed order by order. "Pay towards
-// account" takes one M-Pesa/bank payment and clears the oldest unpaid orders first.
+// For customers who pay now and then: every order (bill) and every payment, with the balance
+// after each. One M-Pesa code paying several orders shows as one payment line here; the PDF
+// lists it order by order. Money paid beyond what is owed is credit and pays the next order.
+// Statement period: this month by default, last month, all (from 1 Nov 2026) or custom dates.
+function rbPeriod(kind, f, t) {
+  const today = SAFI_TIME.day();
+  if (kind === 'month') return { from: today.slice(0, 7) + '-01', to: today };
+  if (kind === 'last') { const d = new Date(); const a = new Date(d.getFullYear(), d.getMonth() - 1, 1); const b = new Date(d.getFullYear(), d.getMonth(), 0); return { from: SAFI_TIME.day(a), to: SAFI_TIME.day(b) }; }
+  if (kind === 'all') return { from: SAFI_BAL_FROM, to: today };
+  const from = (f && f >= SAFI_BAL_FROM) ? f : SAFI_BAL_FROM;
+  const to = t && t >= from ? t : today;
+  return { from, to };
+}
+// Ledger for a customer: bills (orders from 1 Nov) and their payment lines.
+function rbLedger(D, c) {
+  const bills = D.orders.filter(x => x.customer === c.id && !x.rewashOf && !x.refunded && (Number(x.total) || 0) > 0 && String(x.in || '') >= SAFI_BAL_FROM)
+    .sort((a, b) => String(a.in).localeCompare(String(b.in)));
+  const ids = new Set(bills.map(x => x.id));
+  const byId = Object.fromEntries(bills.map(x => [x.id, x]));
+  const lines = D.payments.filter(p => ids.has(p.order));
+  const led = {}; for (const p of lines) led[p.order] = (led[p.order] || 0) + (Number(p.amount) || 0);
+  // Part of a payment line that is credit: a line sitting on an order taken after the payment
+  // (credit moved there later), or the overpaid part of the order it sits on.
+  const creditPart = (p) => {
+    const o = byId[p.order]; const a = Number(p.amount) || 0;
+    if (!o || a <= 0) return 0;
+    if (String(o.in || '') > String(p.date || '')) return a;
+    return Math.max(0, Math.min(a, (led[o.id] || 0) - (Number(o.total) || 0)));
+  };
+  const methodName = (m) => m === 'bank' ? 'Bank' : m === 'mpesa' ? 'M-Pesa' : m === 'refund' ? 'Refund' : (m || '');
+  // Group lines: same code, same method, within 10 minutes = one payment.
+  const sorted = [...lines].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const groups = [];
+  for (const p of sorted) {
+    const code = String(p.txn || '').trim().toUpperCase();
+    const g = code && groups.find(g => g.code === code && g.method === p.method && Math.abs(new Date(String(p.date).replace(' ', 'T')) - new Date(String(g.at).replace(' ', 'T'))) <= 600e3);
+    if (g) { g.lines.push(p); g.amt += Number(p.amount) || 0; g.credit += creditPart(p); }
+    else groups.push({ code, method: p.method, at: String(p.date || ''), lines: [p], amt: Number(p.amount) || 0, credit: creditPart(p) });
+  }
+  const billed = bills.reduce((s, x) => s + (Number(x.total) || 0), 0);
+  const paid = bills.reduce((s, x) => s + (led[x.id] || 0), 0);
+  const due = x => Math.max(0, (Number(x.total) || 0) - (led[x.id] || 0));
+  const unpaid = bills.filter(x => due(x) > 0);
+  const status = (x) => {
+    const p = led[x.id] || 0, t = Number(x.total) || 0;
+    if (p >= t) return lines.some(l => l.order === x.id && String(l.date || '') < String(x.in || '')) ? ['green', 'Paid from credit'] : ['green', 'Paid ✓'];
+    if (p > 0) return ['amber', `${Math.round(t - p).toLocaleString('en-KE')} left`];
+    return ['gray', 'Unpaid'];
+  };
+  return { bills, byId, lines, led, groups, billed, paid, bal: billed - paid, due, unpaid, status, creditPart, methodName };
+}
+
 function RunningBill({ c, o, money, setView, setActiveOrderId }) {
   const D = useStore();
   const [showAll, setShowAll] = useStateFD(false);
   const [showPay, setShowPay] = useStateFD(false);
   const [showSt, setShowSt] = useStateFD(false);
+  const [per, setPer] = useStateFD('month');
+  const [cf, setCf] = useStateFD('');
+  const [ct, setCt] = useStateFD('');
   if (!c) return null;
-  const allBills = D.orders.filter(x => x.customer === c.id && !x.rewashOf && (Number(x.total) || 0) > 0);
-  const bills = allBills.filter(x => String(x.in || '') >= SAFI_BAL_FROM)
-    .sort((a, b) => String(a.in).localeCompare(String(b.in)));
-  if (bills.length < 2) return null;
-  const ids = new Set(bills.map(x => x.id));
-  const due = x => Math.max(0, (Number(x.total) || 0) - (Number(x.paid) || 0));
-  const unpaid = bills.filter(x => due(x) > 0);
-  const owed = unpaid.reduce((s, x) => s + due(x), 0);
-  const billed = bills.reduce((s, x) => s + (Number(x.total) || 0), 0);
-  const entries = [
-    ...bills.map(x => ({ k: 'b' + x.id, at: String(x.in || ''), t: 0, label: `Order ${orderNo(x.id)}`, sub: '', amt: Number(x.total) || 0, order: x.id })),
-    ...D.payments.filter(p => ids.has(p.order)).map(p => ({ k: 'p' + p.id, at: String(p.date || ''), t: 1,
-      label: `Paid · ${p.method === 'bank' ? 'Bank' : p.method === 'mpesa' ? 'M-Pesa' : p.method}${p.txn ? ' ' + p.txn : ''}`, sub: `to ${orderNo(p.order)}`, amt: -(Number(p.amount) || 0), order: p.order })),
+  const L = rbLedger(D, c);
+  if (!L.bills.length) return null;
+  const { from, to } = rbPeriod(per, cf, ct);
+  const owed = L.unpaid.reduce((s, x) => s + L.due(x), 0);
+  // Time line: bills and grouped payments.
+  const all = [
+    ...L.bills.map(x => ({ k: 'b' + x.id, at: String(x.in || ''), t: 0, bill: x, amt: Number(x.total) || 0, order: x.id })),
+    ...L.groups.map((g, i) => ({ k: 'g' + i + g.at, at: g.at, t: 1, g, amt: -g.amt })),
   ].sort((a, b) => a.at.localeCompare(b.at) || a.t - b.t);
-  let run = 0;
-  for (const e of entries) { run += e.amt; e.bal = run; }
-  const list = [...entries].reverse();
+  let run = 0, bf = 0;
+  const rows = [];
+  for (const e of all) {
+    run += e.amt; e.bal = run;
+    const d = e.at.slice(0, 10);
+    if (d < from) bf = run; else if (d <= to) rows.push(e);
+  }
+  const list = [...rows].reverse();
   const shown = showAll ? list : list.slice(0, 8);
   const open = id => { if (id !== o.id && setActiveOrderId) { setActiveOrderId(id); setView('order-detail'); } };
+  const balTxt = v => v < 0 ? `${money(-v)} CR` : money(v);
+  const fmtDay = (d) => { const x = new Date(d + 'T00:00'); return isNaN(x) ? d : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
   return (
-    <Card title="Running bill" action={<span className={`safi-cell-sub ${owed > 0 ? 'safi-rb__owe' : 'safi-rb__ok'}`}>{owed > 0 ? `${unpaid.length} unpaid order${unpaid.length === 1 ? '' : 's'}` : 'All paid up'}</span>}>
+    <Card title="Running bill" action={<span className={`safi-cell-sub ${owed > 0 ? 'safi-rb__owe' : 'safi-rb__ok'}`}>{owed > 0 ? `${L.unpaid.length} unpaid order${L.unpaid.length === 1 ? '' : 's'}` : L.bal < 0 ? 'In credit' : 'All paid up'}</span>}>
       <div className="safi-rb">
-        <div className="safi-paybox__row"><span>Running bill · {bills.length} orders</span><b className="safi-mono">{money(billed)}</b></div>
-        <div className="safi-paybox__row"><span>Paid so far</span><b className="safi-mono">{money(billed - owed)}</b></div>
+        <div className="safi-paybox__row"><span>Running bill · {L.bills.length} order{L.bills.length === 1 ? '' : 's'}</span><b className="safi-mono">{money(L.billed)}</b></div>
+        <div className="safi-paybox__row"><span>Paid so far</span><b className="safi-mono">{money(L.paid)}</b></div>
         <div className="safi-rb__total">
-          <span>Running balance</span>
-          <b className="safi-mono">{money(owed)}</b>
+          <span>{L.bal < 0 ? 'In credit' : 'Running balance'}</span>
+          <b className="safi-mono">{money(Math.abs(L.bal))}</b>
         </div>
-        {unpaid.length > 0 && <div className="safi-rb__unpaid">
-          {unpaid.map(x => (
+        {L.unpaid.length > 0 && <div className="safi-rb__unpaid">
+          {L.unpaid.map(x => (
             <button key={x.id} className={`safi-rb__u${x.id === o.id ? ' is-here' : ''}`} onClick={() => open(x.id)} title={x.id === o.id ? 'This order' : 'Open this order'}>
               <span className="safi-mono">{orderNo(x.id)}</span>
               <span className="safi-cell-sub">{dm(x.in)}</span>
-              <span className="safi-cell-sub safi-mono" title="Paid / order total">{Math.round(x.paid || 0).toLocaleString('en-KE')} / {Math.round(x.total).toLocaleString('en-KE')}</span>
-              <b className="safi-mono">{money(due(x))}</b>
+              <span className="safi-cell-sub safi-mono" title="Paid / order total">{Math.round(L.led[x.id] || 0).toLocaleString('en-KE')} / {Math.round(x.total).toLocaleString('en-KE')}</span>
+              <b className="safi-mono">{money(L.due(x))}</b>
             </button>
           ))}
         </div>}
-        <button className="safi-rb__toggle" onClick={() => setShowSt(!showSt)}>{showSt ? 'Hide statement ▴' : `View statement (${list.length}) ▾`}</button>
+        {owed > 0 && <Button kind="secondary" full icon="wallet" onClick={() => setShowPay(true)}>Pay towards account · {money(owed)}</Button>}
+        <button className="safi-rb__toggle" onClick={() => setShowSt(!showSt)}>{showSt ? 'Hide statement ▴' : 'View statement ▾'}</button>
         {showSt && <>
-        <div className="safi-rb__head"><span>Statement</span><span>Amount</span><span>Balance</span></div>
-        <div className="safi-rb__list">
-          {shown.map(e => (
-            <div key={e.k} className={`safi-rb__r ${e.amt < 0 ? 'is-pay' : 'is-bill'}${e.order === o.id ? ' is-here' : ''}`}>
-              <div><div className="safi-rb__l">{e.label}</div><div className="safi-cell-sub">{dm(e.at)}{e.sub ? ' · ' + e.sub : ''}</div></div>
-              <span className="safi-mono">{e.amt < 0 ? '− ' + money(-e.amt) : '+ ' + money(e.amt)}</span>
-              <b className="safi-mono">{money(e.bal)}</b>
+          <div className="safi-rb__per">
+            <div className="safi-seg">
+              {[['month', 'This month'], ['last', 'Last month'], ['all', 'All'], ['custom', 'Custom']].map(([k, l]) => (
+                <button key={k} className={`safi-seg__btn ${per === k ? 'is-active' : ''}`} onClick={() => { setPer(k); setShowAll(false); if (k === 'custom' && !cf) { const p = rbPeriod('month'); setCf(p.from); setCt(p.to); } }}>{l}</button>
+              ))}
             </div>
-          ))}
-        </div>
-        {list.length > 8 && <button className="safi-rb__more" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show less' : `Show all ${list.length} entries`}</button>}
+            {per === 'custom'
+              ? <div className="safi-rb__dr">From <input type="date" className="safi-input" value={cf} min={SAFI_BAL_FROM} max={SAFI_TIME.day()} onChange={e => setCf(e.target.value)}/> to <input type="date" className="safi-input" value={ct} min={SAFI_BAL_FROM} max={SAFI_TIME.day()} onChange={e => setCt(e.target.value)}/></div>
+              : <div className="safi-cell-sub">{fmtDay(from)} – {fmtDay(to)}</div>}
+          </div>
+          <div className="safi-rb__head"><span>Statement</span><span>Amount</span><span>Balance</span></div>
+          <div className="safi-rb__list">
+            {shown.map(e => e.bill ? (
+              <div key={e.k} className={`safi-rb__r is-bill${e.order === o.id ? ' is-here' : ''}`}>
+                <div><div className="safi-rb__l">Order {orderNo(e.order)} {(() => { const [k, l] = L.status(e.bill); return <span className={`safi-tag safi-tag--${k} safi-rb__tag`}>{l}</span>; })()}</div><div className="safi-cell-sub">{dm(e.at)}</div></div>
+                <span className="safi-mono">+ {money(e.amt)}</span>
+                <b className="safi-mono">{balTxt(e.bal)}</b>
+              </div>
+            ) : (
+              <div key={e.k} className={`safi-rb__r is-pay${e.g.lines.some(l => l.order === o.id) ? ' is-here' : ''}`}>
+                <div><div className="safi-rb__l">Paid · {L.methodName(e.g.method)}{e.g.code ? ' ' + e.g.code : ''} {e.g.credit > 0 && <span className="safi-tag safi-tag--violet safi-rb__tag">{Math.round(e.g.credit).toLocaleString('en-KE')} credit</span>}</div><div className="safi-cell-sub">{dm(e.at)}</div></div>
+                <span className="safi-mono">− {money(-e.amt)}</span>
+                <b className="safi-mono">{balTxt(e.bal)}</b>
+              </div>
+            ))}
+            {!list.length && <div className="safi-cell-sub" style={{ padding: '8px 0' }}>No orders or payments in this period.</div>}
+            <div className="safi-rb__r is-bf"><div><div>Brought forward</div><div className="safi-cell-sub">{dm(from)}</div></div><span></span><b className="safi-mono">{balTxt(bf)}</b></div>
+          </div>
+          {list.length > 8 && <button className="safi-rb__more" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show less' : `Show all ${list.length} entries`}</button>}
         </>}
-        {owed > 0 && unpaid.length > 1 && <Button kind="secondary" full icon="wallet" onClick={() => setShowPay(true)}>Pay towards account · {money(owed)}</Button>}
-        <Button kind="ghost" full icon="print" onClick={() => downloadStatement({ c, o, bills, unpaid, entries, billed, owed, due })}>Download statement (PDF)</Button>
+        <Button kind="ghost" full icon="print" onClick={() => downloadStatement({ c, o, L, from, to })}>Download statement (PDF)</Button>
       </div>
-      <AccountPaymentModal open={showPay} onClose={() => setShowPay(false)} customer={c} unpaid={unpaid} owed={owed} money={money}/>
+      <AccountPaymentModal open={showPay} onClose={() => setShowPay(false)} customer={c} unpaid={L.unpaid.map(x => ({ ...x, paid: L.led[x.id] || 0 }))} owed={owed} money={money}/>
     </Card>
   );
 }
 
-// Customer statement as a PDF (print window → Save as PDF). File name: first name + order no.,
-// e.g. "Timothy-2678".
-function downloadStatement({ c, o, bills, unpaid, entries, billed, owed, due }) {
+// Customer statement as a PDF for the chosen period. File name: first name + order no.,
+// e.g. "Timothy-2678". Payments are listed order by order ("to SF-2764"); money kept as
+// credit has its own line.
+function downloadStatement({ c, o, L, from, to }) {
   const st = window.SAFI_STORE.get().settings || {};
   const esc = (x) => String(x ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-  const K = (n) => 'KES ' + Math.round(Number(n) || 0).toLocaleString('en-KE');
+  const K = (n) => 'KES ' + Math.round(Math.abs(Number(n) || 0)).toLocaleString('en-KE');
+  const KB = (n) => (Number(n) || 0) < 0 ? K(n) + ' CR' : K(n);
   const first = String(c.name || 'Customer').trim().split(/\s+/)[0].replace(/[^A-Za-z0-9'-]/g, '') || 'Customer';
   const fname = `${first}-${String(orderNo(o.id)).replace(/\D/g, '')}`;
   const now = new Date();
-  const today = now.toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric' }) + ', ' + SAFI_TIME.stamp(now).slice(11, 16);
-  // "2026-11-01 09:40" → date "01-11-2026" and time "09:40".
+  const printed = now.toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric' }) + ', ' + SAFI_TIME.stamp(now).slice(11, 16);
+  const longDay = (d) => { const x = new Date(d + 'T00:00'); return isNaN(x) ? d : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
   const dPart = (v) => { const x = String(v || ''); return x.length >= 10 && x[4] === '-' ? `${x.slice(8, 10)}-${x.slice(5, 7)}-${x.slice(0, 4)}` : x; };
   const tPart = (v) => { const x = String(v || ''); return x.length >= 16 ? x.slice(11, 16) : ''; };
   const shop = st.shopName || 'Vazi Safi Laundry';
-  const stRows = entries.map(e => `<tr${e.amt < 0 ? ' class="pay-r"' : ''}><td>${esc(dPart(e.at))}</td><td>${esc(tPart(e.at))}</td><td>${esc(e.label)}${e.sub ? `<br><small>${esc(e.sub)}</small>` : ''}</td><td class="n">${e.amt < 0 ? '' : K(e.amt)}</td><td class="n pd">${e.amt < 0 ? K(-e.amt) : ''}</td><td class="n"><b>${K(e.bal)}</b></td></tr>`).join('');
-  const upRows = unpaid.map(x => `<tr><td>${esc(orderNo(x.id))}</td><td>${esc(dPart(x.in))}</td><td>${esc(tPart(x.in))}</td><td class="n">${K(x.total)}</td><td class="n pd">${K(x.paid || 0)}</td><td class="n"><b>${K(due(x))}</b></td></tr>`).join('');
+  // Flat time line: bills, and each payment line (split into "to order" and "kept as credit").
+  const ev = [
+    ...L.bills.map(x => ({ at: String(x.in || ''), t: 0, label: `Order ${orderNo(x.id)}`, sub: '', amt: Number(x.total) || 0 })),
+    ...L.lines.flatMap(p => {
+      const a = Number(p.amount) || 0, cr = L.creditPart(p), lab = `Paid · ${L.methodName(p.method)}${p.txn ? ' ' + p.txn : ''}`;
+      const out = [];
+      const oi = String((L.byId[p.order] || {}).in || '');
+      if (a - cr !== 0) out.push({ at: String(p.date || ''), t: 1, oi, label: lab, sub: `to ${orderNo(p.order)}`, amt: -(a - cr) });
+      if (cr > 0) out.push({ at: String(p.date || ''), t: 2, label: lab, sub: 'kept as credit for next orders', amt: -cr });
+      return out;
+    }),
+  ].sort((a, b) => a.at.localeCompare(b.at) || a.t - b.t || String(a.oi || '').localeCompare(String(b.oi || '')));
+  let run = 0, bf = 0; const rows = [];
+  for (const e of ev) { run += e.amt; e.bal = run; const d = e.at.slice(0, 10); if (d < from) bf = run; else if (d <= to) rows.push(e); }
+  const close = rows.length ? rows[rows.length - 1].bal : bf;
+  const charged = rows.filter(e => e.amt > 0).reduce((s, e) => s + e.amt, 0);
+  const paidIn = rows.filter(e => e.amt < 0).reduce((s, e) => s - e.amt, 0);
+  const balColor = close === 0 ? '#5C2D91' : close > 0 ? '#c62828' : '#1f8a4c';
+  const stRows = rows.map(e => `<tr${e.amt < 0 ? ' class="pay-r"' : ''}><td>${esc(dPart(e.at))}</td><td>${esc(tPart(e.at))}</td><td>${esc(e.label)}${e.sub ? `<br><small>${esc(e.sub)}</small>` : ''}</td><td class="n">${e.amt < 0 ? '' : K(e.amt)}</td><td class="n pd">${e.amt < 0 ? K(-e.amt) : ''}</td><td class="n"><b>${KB(e.bal)}</b></td></tr>`).join('');
+  const unpaid = L.unpaid;
+  const owed = unpaid.reduce((s, x) => s + L.due(x), 0);
+  const upRows = unpaid.map(x => `<tr><td>${esc(orderNo(x.id))}</td><td>${esc(dPart(x.in))}</td><td>${esc(tPart(x.in))}</td><td class="n">${K(x.total)}</td><td class="n pd">${K(L.led[x.id] || 0)}</td><td class="n"><b>${K(L.due(x))}</b></td></tr>`).join('');
   const pay = st.payTo ? `<p class="pay">Pay to <b>${esc(st.payTo)}</b>${st.payToName ? ` (${esc(st.payToName)})` : ''}. Use your name or order number as the reference.</p>` : '';
+  const msg = unpaid.length
+    ? `<h2>Unpaid orders</h2><table><thead><tr><th>Order</th><th>Date</th><th>Time</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Balance</th></tr></thead><tbody>${upRows}</tbody><tfoot><tr><td colspan="5">Total owed</td><td class="n">${K(owed)}</td></tr></tfoot></table>`
+    : L.bal < 0 ? `<p><b>You have <span style="color:#1f8a4c">${K(L.bal)}</span> credit for your next orders. Thank you!</b></p>` : '<p><b>All orders are paid. Thank you!</b></p>';
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(fname)}</title><style>
 @page{size:A4;margin:14mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:Arial,Helvetica,sans-serif;color:#1d1730;font-size:12px}
-.hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #5C2D91;padding-bottom:10px;margin-bottom:12px}
-.hd h1{margin:0;color:#5C2D91;font-size:22px}.hd .logo{height:120px;width:auto;display:block}.hd .ttl{font-size:18px;letter-spacing:.04em}.hd .ts{font-size:12px;color:#5b5670;margin-top:4px}.hd{align-items:flex-end}.hd .r{text-align:right}.hd small,.muted{color:#5b5670}
-h2{font-size:14px;margin:16px 0 6px}.sum{display:flex;gap:10px;margin:8px 0}.sum div{flex:1;border:1px solid #e6e2ef;border-radius:8px;padding:8px 10px}.sum span{display:block;font-size:10px;text-transform:uppercase;color:#5b5670}.sum b{font-size:16px}.sum .bal b{color:#5C2D91}
-table{width:100%;border-collapse:collapse}th,td{padding:6px 7px;border-bottom:1px solid #e6e2ef;text-align:left;vertical-align:top}th{background:#f3f0f8;font-size:10.5px;text-transform:uppercase}td.n,th.n{text-align:right;white-space:nowrap}td.pd,.pdb b{color:#1f8a4c;font-weight:700}small{color:#5b5670}
-tr.pay-r td{background:#f2fbf5}tfoot td{font-weight:700;border-top:2px solid #1d1730;border-bottom:0}.pay{margin-top:14px;padding:8px 10px;background:#fff7ef;border:1px solid #f5d3b3;border-radius:8px}.ft{margin-top:18px;font-size:10.5px;color:#5b5670;text-align:center}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #5C2D91;padding-bottom:10px;margin-bottom:12px}
+.hd h1{margin:0;color:#5C2D91;font-size:22px}.hd .logo{height:120px;width:auto;display:block}.hd .ttl{font-size:18px;letter-spacing:.04em}.hd .ts{font-size:12px;color:#5b5670;margin-top:4px}.hd .r{text-align:right}.hd small,.muted{color:#5b5670}
+h2{font-size:14px;margin:16px 0 6px}.sum{display:flex;gap:10px;margin:8px 0}.sum div{flex:1;border:1px solid #e6e2ef;border-radius:8px;padding:8px 10px}.sum span{display:block;font-size:10px;text-transform:uppercase;color:#5b5670}.sum b{font-size:16px}
+table{width:100%;border-collapse:collapse}th,td{padding:6px 7px;border-bottom:1px solid #e6e2ef;text-align:left;vertical-align:top}th{background:#f3f0f8;font-size:10.5px;text-transform:uppercase}td.n,th.n{text-align:right;white-space:nowrap}td:first-child,td:nth-child(2){white-space:nowrap}td.pd,.pdb b{color:#1f8a4c;font-weight:700}small{color:#5b5670}
+tr.pay-r td{background:#f2fbf5}tr.bf td{background:#f4effa;font-weight:700}tfoot td{font-weight:700;border-top:2px solid #1d1730;border-bottom:0}.pay{margin-top:14px;padding:8px 10px;background:#fff7ef;border:1px solid #f5d3b3;border-radius:8px}.ft{margin-top:18px;font-size:10.5px;color:#5b5670;text-align:center}
 </style></head><body>
-<div class="hd"><div>${window.VAZI_LOGO_LETTERHEAD || window.VAZI_LOGO_LOCKUP ? `<img class="logo" src="${window.VAZI_LOGO_LETTERHEAD || window.VAZI_LOGO_LOCKUP}" alt="${esc(shop)}">` : `<h1>${esc(shop)}</h1><small>Wash · Dry · Fold</small>`}</div><div class="r"><b class="ttl">STATEMENT</b><div class="ts">${esc(today)}</div></div></div>
+<div class="hd"><div>${window.VAZI_LOGO_LETTERHEAD || window.VAZI_LOGO_LOCKUP ? `<img class="logo" src="${window.VAZI_LOGO_LETTERHEAD || window.VAZI_LOGO_LOCKUP}" alt="${esc(shop)}">` : `<h1>${esc(shop)}</h1><small>Wash · Dry · Fold</small>`}</div><div class="r"><b class="ttl">STATEMENT</b><div class="ts">${esc(longDay(from))} – ${esc(longDay(to))}</div><div class="ts">Printed ${esc(printed)}</div></div></div>
 <div><b style="font-size:15px">${esc(c.name)}</b><br><span class="muted">${esc(c.prefix || '+254')} ${esc(c.phone || '')}</span></div>
-<div class="sum"><div><span>Running bill · ${bills.length} orders</span><b>${K(billed)}</b></div><div class="pdb"><span>Paid so far</span><b>${K(billed - owed)}</b></div><div class="bal"><span>Running balance</span><b>${K(owed)}</b></div></div>
-${unpaid.length ? `<h2>Unpaid orders</h2><table><thead><tr><th>Order</th><th>Date</th><th>Time</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Balance</th></tr></thead><tbody>${upRows}</tbody><tfoot><tr><td colspan="5">Total owed</td><td class="n">${K(owed)}</td></tr></tfoot></table>` : '<p><b>All orders are paid. Thank you!</b></p>'}
-<h2>Statement</h2><table><thead><tr><th>Date</th><th>Time</th><th>Details</th><th class="n">Charged</th><th class="n">Paid</th><th class="n">Balance</th></tr></thead><tbody>${stRows}</tbody></table>
+<div class="sum"><div><span>Brought forward</span><b>${KB(bf)}</b></div><div><span>Charged</span><b>${K(charged)}</b></div><div class="pdb"><span>Paid</span><b>${K(paidIn)}</b></div><div><span>Running balance${close < 0 ? ' · in credit' : ''}</span><b style="color:${balColor}">${KB(close)}</b></div></div>
+${msg}
+<h2>Statement</h2><table><thead><tr><th>Date</th><th>Time</th><th>Details</th><th class="n">Charged</th><th class="n">Paid</th><th class="n">Balance</th></tr></thead><tbody><tr class="bf"><td colspan="5">Brought forward · ${esc(dPart(from))}</td><td class="n">${KB(bf)}</td></tr>${stRows || '<tr><td colspan="6" class="muted">No orders or payments in this period.</td></tr>'}</tbody></table>
 ${owed > 0 ? pay : ''}
 <p class="ft">${esc(shop)}${st.ownerPhone ? ' · ' + esc(st.ownerPhone) : ''} · Thank you for choosing us.</p>
 </body></html>`;
@@ -1586,15 +2015,18 @@ function AccountPaymentModal({ open, onClose, customer, unpaid, owed, money }) {
     plan.push({ id: x.id, due, pay, rest: due - pay });
     left -= pay;
   }
+  // Paid more than owed: the extra rides on the newest order paid and is kept as credit.
+  const extra = Math.max(0, left);
+  if (extra > 0 && plan.length) plan[plan.length - 1].extra = extra;
   function submit() {
     const amt = Math.round(Number(amount) || 0);
     if (amt <= 0) { toast('Enter amount', 'error'); return; }
-    if (amt > owed) { toast(`That is more than the ${money(owed)} owed`, 'error'); return; }
+
     if (String(txn || '').trim().length < 5) { toast('Transaction code needs at least 5 characters (ideally the last 5)', 'error'); return; }
     const S = window.SAFI_STORE;
     for (const p of plan) {
-      if (p.pay <= 0) continue;
-      S.recordPayment({ orderId: p.id, method, amount: p.pay, txn, customer: customer.name });
+      if (p.pay + (p.extra || 0) <= 0) continue;
+      S.recordPayment({ orderId: p.id, method, amount: p.pay + (p.extra || 0), txn, customer: customer.name });
       if (p.rest > 0) {
         const ord = S.get().orders.find(x => x.id === p.id);
         const line = `[${dm(SAFI_TIME.stamp())}] Part payment KES ${p.pay.toLocaleString('en-KE')} (${String(txn).toUpperCase()}) from an account payment of KES ${amt.toLocaleString('en-KE')}. KES ${p.rest.toLocaleString('en-KE')} left on this order.`;
@@ -1602,7 +2034,7 @@ function AccountPaymentModal({ open, onClose, customer, unpaid, owed, money }) {
       }
     }
     S.audit && S.audit('payment.account', customer.id, `${method} ${amt} (${txn}) across ${plan.filter(p => p.pay > 0).map(p => orderNo(p.id)).join(', ')}`);
-    toast(`${money(amt)} recorded across ${plan.filter(p => p.pay > 0).length} order(s)`, 'success');
+    toast(`${money(amt)} recorded across ${plan.filter(p => p.pay > 0).length} order(s)${extra > 0 ? ` · ${money(extra)} kept as credit` : ''}`, 'success');
     onClose();
   }
   return (
@@ -1632,6 +2064,7 @@ function AccountPaymentModal({ open, onClose, customer, unpaid, owed, money }) {
             </div>
           ))}
           {(Number(amount) || 0) < owed && (Number(amount) || 0) > 0 && <div className="safi-cell-sub">Still owed after this: <b className="safi-mono">{money(owed - Math.round(Number(amount) || 0))}</b></div>}
+          {extra > 0 && <div className="safi-rb__pr"><span className="safi-rb__cr">Kept as credit for next orders</span><span className="safi-mono">{money(extra)}</span><span className="safi-rb__cr">Credit</span></div>}
         </div>
       </div>
     </Modal>
@@ -1891,20 +2324,107 @@ function RecordStatementPayment({ entry, onClose, money }) {
   );
 }
 
-function PaymentModal({ open, onClose, orderId, suggested = 0, customerName = '' }) {
+// ─── Same phone, more than one customer (Management) ──────────────────────
+// Before 2.6.7 a number could be entered twice. Pick the customer to keep; the others'
+// orders, payments and pickups move to them and the extra records are deleted.
+function DuplicateCustomers({ money }) {
+  const D = useStore();
+  const [open, setOpen] = useStateFD(false);
+  const [keep, setKeep] = useStateFD({});
+  const [busy, setBusy] = useStateFD('');
+  const groups = window.SAFI_STORE.duplicatePhones();
+  if (!groups.length) return null;
+  const ordersOf = (c) => D.orders.filter(o => o.customer === c.id && !o.rewashOf);
+  const keyOf = (g) => g.map(c => c.id).sort().join('|');
+  const defKeep = (g) => [...g].sort((a, b) => ordersOf(b).length - ordersOf(a).length || String(a.joined).localeCompare(String(b.joined)))[0].id;
+  async function merge(g) {
+    const k = keyOf(g); const keepId = keep[k] || defKeep(g);
+    const others = g.filter(c => c.id !== keepId).map(c => c.id);
+    const kc = g.find(c => c.id === keepId);
+    setBusy(k);
+    try {
+      const n = window.SAFI_STORE.mergeCustomers(keepId, others);
+      // Send the moved orders first, so the cloud lets the old records go.
+      try { if (window.SAFI_CLOUD && window.SAFI_CLOUD.getConfig().url) await window.SAFI_CLOUD.pushNow(); } catch (e) {}
+      window.SAFI_STORE.removeCustomers(others);
+      try { if (window.SAFI_CLOUD && window.SAFI_CLOUD.getConfig().url) await window.SAFI_CLOUD.pushNow(); } catch (e) {}
+      toast(`Merged into ${kc.name}: ${n} order${n === 1 ? '' : 's'} moved`, 'success');
+    } finally { setBusy(''); }
+  }
+  return (
+    <>
+      <button className="safi-chip safi-chip--warn" onClick={() => setOpen(true)} title="Customers who share a phone number">Same phone · {groups.length}</button>
+      <Modal open={open} onClose={() => setOpen(false)} title="Same phone number, more than one customer" width={760}
+        footer={<Button kind="ghost" onClick={() => setOpen(false)}>Close</Button>}>
+        <div className="safi-bd">
+          <p className="safi-cell-sub" style={{ margin: 0 }}>One phone number is one customer. For each number, tick the record to keep and press <b>Merge</b>: the other records' orders, payments, pickups and messages move to it, their totals are added, and the extra records are deleted on every laptop.</p>
+          <div className="safi-bd__list" style={{ maxHeight: '60vh' }}>
+            {groups.map(g => {
+              const k = keyOf(g); const sel = keep[k] || defKeep(g);
+              return (
+                <div key={k} className="safi-up">
+                  <div className="safi-up__top"><b className="safi-mono">{g[0].prefix || '+254'} {g[0].phone}</b><span className="safi-cell-sub">{g.length} records</span></div>
+                  {g.map(c => { const os = ordersOf(c); return (
+                    <label key={c.id} className="safi-dup__row">
+                      <input type="radio" name={k} checked={sel === c.id} onChange={() => setKeep({ ...keep, [k]: c.id })}/>
+                      <span className="safi-dup__name"><b>{c.name}</b><span className="safi-cell-sub">{c.group} · joined {c.joined || '—'}{c.location ? ' · ' + c.location : ''}</span></span>
+                      <span className="safi-cell-sub">{os.length} order{os.length === 1 ? '' : 's'}</span>
+                      <span className="safi-mono">{money(os.reduce((s, o) => s + (Number(o.total) || 0), 0))}</span>
+                      {sel === c.id && <span className="safi-pill safi-pill--green">Keep</span>}
+                    </label>
+                  ); })}
+                  <div className="safi-up__act"><Button kind="primary" icon="check" disabled={busy === k} onClick={() => merge(g)}>{busy === k ? 'Merging…' : `Merge into ${(g.find(c => c.id === sel) || {}).name}`}</Button></div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+function PaymentModal({ open, onClose, orderId, suggested = 0, customerName = '', onCollected }) {
+  const D = useStore();
   const [method, setMethod] = useStateFD('mpesa');
   const [amount, setAmount] = useStateFD(suggested);
   const [txn, setTxn]       = useStateFD('');
   const [note, setNote]     = useStateFD('');
+  const [where, setWhere]   = useStateFD(''); // '' | 'here' | 'shop' | 'rider'
+  const [rider, setRider]   = useStateFD('');
   const partial = amount > 0 && amount < suggested;
+  // A Ready order being paid in full: say where it is now. If a rider delivered it without
+  // being assigned, the rider must be named here.
+  const ord = D.orders.find(x => x.id === orderId);
+  const ho = ord && ord.handover;
+  const outWith = ho && ho.how === 'rider' && !ho.deliveredAt ? ho.by : '';
+  const askWhere = !!ord && ord.status === 'ready' && !partial;
+  const frozen = askWhere && !!outWith; // rider already assigned before it went out: no re-assigning here
+  const staffOk = D.staff.filter(s => s.active !== false && !/director|manager|owner/i.test(s.role || ''));
+  const riders = staffOk.filter(s => /rider/i.test(s.role || ''));
+  const riderList = riders.length ? riders : staffOk;
+  const sName = (id) => (D.staff.find(s => s.id === id) || {}).name || '—';
 
-  useEffectFD(() => { if (open) { setAmount(suggested); setTxn(''); setMethod('mpesa'); setNote(''); } }, [open, suggested]);
+  useEffectFD(() => { if (open) { setAmount(suggested); setTxn(''); setMethod('mpesa'); setNote(''); setWhere(''); setRider(outWith || riderList[0]?.id || ''); } }, [open, suggested]);
 
   function submit() {
     if (amount <= 0) { toast('Enter amount', 'error'); return; }
     if (String(txn || '').trim().length < 5) { toast('Transaction code needs at least 5 characters (ideally the last 5)', 'error'); return; }
     if (partial && !note.trim()) { toast('Part payment: note what was collected / what is left', 'error'); return; }
-    window.SAFI_STORE.recordPayment({ orderId, method, amount, txn, customer: customerName });
+    if (askWhere && !where) { toast(frozen ? 'Say whether it has been delivered' : 'Say where the order is: still at the shop, collected at the shop, or sent with a rider', 'error'); return; }
+    if (askWhere && where === 'rider' && !rider && !frozen) { toast('Pick the rider taking it out', 'error'); return; }
+    if (askWhere && !frozen && where === 'rider' && rider === window.SAFI_STORE.onDutyId()) { toast('The rider cannot be the attendant on duty who assigns them. Set the attendant on duty first.', 'error'); return; }
+    if (askWhere && (where === 'rider' || where === 'shop') && !window.SAFI_STORE.onDutyId()) { toast('Set the attendant on duty first: they are recorded on the hand-over', 'error'); return; }
+    const S = window.SAFI_STORE;
+    S.recordPayment({ orderId, method, amount, txn, customer: customerName });
+    if (askWhere && where === 'shop') { if (S.collectAtShop(orderId, S.onDutyId())) onCollected && onCollected(); }
+    if (askWhere && where === 'rider') {
+      // Already out with a rider: this payment confirms the delivery.
+      if (frozen) { if (S.markDelivered(orderId)) onCollected && onCollected(); }
+      // Not yet assigned: assign the rider now; the order goes Out for delivery and the
+      // Hand-over card then asks Mark delivered / Not delivered.
+      else { S.sendWithRider(orderId, rider); toast(`${sName(rider)} is taking ${orderNo(orderId)} out · mark delivered on the Hand-over card`, 'success'); }
+    }
     if (partial) {
       const o = window.SAFI_STORE.get().orders.find(x => x.id === orderId);
       const line = `[${dm(SAFI_TIME.stamp())}] Part payment KES ${Math.round(amount).toLocaleString('en-KE')} (${String(txn).toUpperCase()}): ${note.trim()}`;
@@ -1947,7 +2467,29 @@ function PaymentModal({ open, onClose, orderId, suggested = 0, customerName = ''
             <span className="safi-hint">KES {Math.round(suggested - amount).toLocaleString('en-KE')} will still be owed. The rest can be paid later with another code.</span>
           </label>
         )}
-        <p className="safi-hint">Saved to ledger for monthly audit. <b>Verified by Management</b> against M-Pesa/bank statements.</p>
+        {frozen && (
+          <label><span>Out with {sName(outWith)} <span className="safi-req">required</span></span>
+            <div className="safi-ho__lock"><b>{sName(outWith)}</b><span>assigned by {sName(ho.assignedBy)} · {dm(ho.at)}</span></div>
+            <div className="safi-seg safi-seg--full" style={{ marginTop: 8 }}>
+              {[['rider', 'Delivered'], ['here', 'Not delivered yet (payment only)']].map(([k, l]) => (
+                <button key={k} className={`safi-seg__btn ${where === k ? 'is-active' : ''}`} onClick={() => setWhere(k)}>{l}</button>))}
+            </div>
+          </label>
+        )}
+        {askWhere && !frozen && (
+          <label><span>Where is the order now? <span className="safi-req">required</span></span>
+            <div className="safi-seg safi-seg--full">
+              {[['here', 'Still at the shop'], ['shop', 'Collected at the shop'], ['rider', 'Send with a rider']].map(([k, l]) => (
+                <button key={k} className={`safi-seg__btn ${where === k ? 'is-active' : ''}`} onClick={() => setWhere(k)}>{l}</button>))}
+            </div>
+            {where === 'rider' && <>
+              <span style={{ marginTop: 8 }}>Rider taking it out <span className="safi-req">required</span></span>
+              <select className="safi-input" value={rider} onChange={e => setRider(e.target.value)}>
+                {riderList.map(s => <option key={s.id} value={s.id}>{s.name}{s.role ? ` · ${s.role}` : ''}</option>)}
+              </select>
+            </>}
+          </label>
+        )}
       </div>
     </Modal>
   );
@@ -2745,7 +3287,7 @@ function CustomersScreen({ lang, money, setView, role }) {
     const name = e.name.trim(), phone = String(e.phone || '').replace(/\D/g, '').replace(/^0+/, '');
     if (!name) { toast('Name is required', 'error'); return; }
     if (phone.length < 9) { toast('Phone number looks too short', 'error'); return; }
-    const clash = D.customers.find(c => c.id !== e.id && String(c.phone).replace(/\D/g, '').slice(-9) === phone.slice(-9));
+    const clash = window.SAFI_STORE.findByPhone(e.prefix || '+254', phone, e.id);
     if (clash) { toast(`That number already belongs to ${clash.name}`, 'error'); return; }
     const before = D.customers.find(c => c.id === e.id) || {};
     const patch = { name, phone, prefix: e.prefix || '+254', location: e.location.trim(), group: e.group };
@@ -2802,7 +3344,8 @@ function CustomersScreen({ lang, money, setView, role }) {
       const rows = parseCSV(text);
       if (!rows.length) { toast('No rows parsed', 'error'); return; }
       const added = window.SAFI_STORE.importCustomers(rows);
-      toast(`Imported ${added} customers`, 'success');
+      const skipped = window.SAFI_STORE.lastImportSkipped || 0;
+      toast(`Imported ${added} customers${skipped ? ` · ${skipped} skipped (number already on file)` : ''}`, 'success');
     };
     reader.readAsText(file);
   }
@@ -2841,6 +3384,7 @@ function CustomersScreen({ lang, money, setView, role }) {
             {['all', 'student', 'normal', 'corporate'].map(g => (
               <button key={g} className={`safi-chip ${group === g ? 'is-active' : ''}`} onClick={() => setGroup(g)}>{g === 'all' ? 'All' : t(g, lang)}</button>
             ))}
+            {owner && <DuplicateCustomers money={money}/>}
             {D.customers.some(c => c.source) && (
               <button className={`safi-chip ${group === 'qr' ? 'is-active' : ''}`} onClick={() => setGroup('qr')}>QR sign-ups</button>
             )}
@@ -3232,7 +3776,7 @@ function StatementReconcile() {
       toast(matched.length ? `${matched.length} payment${matched.length > 1 ? 's' : ''} verified` : already.length ? `${already.length} already verified` : 'No matching codes found', matched.length || already.length ? 'success' : 'error');
     } catch (e) { toast(e.message || 'Could not read the statement', 'error'); }
   }
-  const diffCell = (p) => { if (p.stmtAmount == null) return <span className="safi-cell-sub">—</span>; const d = Math.round(p.stmtAmount - p.amount); return d === 0 ? <span className="safi-tick safi-tick--full safi-vtick"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></svg></span> : <span className={`safi-vres safi-vres--${d > 0 ? 'up' : 'down'}`}>{d > 0 ? '+' : '−'}{Math.abs(d).toLocaleString()}</span>; };
+  const diffCell = (p) => { if (p.stmtAmount == null) return <span className="safi-cell-sub">—</span>; const d = Math.round(p.stmtAmount - safiCodeTotal(p)); return d === 0 ? <span className="safi-tick safi-tick--full safi-vtick"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></svg></span> : <span className={`safi-vres safi-vres--${d > 0 ? 'up' : 'down'}`}>{d > 0 ? '+' : '−'}{Math.abs(d).toLocaleString()}</span>; };
   const row = (p) => <tr key={p.id}><td className="safi-mono">{orderNo(p.order)}</td><td>{p.customer || '—'}</td><td>{p.method === 'mpesa' ? 'M-Pesa' : p.method === 'bank' ? 'Bank' : p.method}</td><td className="safi-mono">{p.txn}</td><td className="safi-mono">KES {Number(p.amount || 0).toLocaleString()}</td><td className="safi-mono">{p.stmtAmount != null ? Number(p.stmtAmount).toLocaleString() : '—'}</td><td>{diffCell(p)}</td></tr>;
   const TH = <thead><tr><th>Order</th><th>Customer</th><th>Method</th><th>Code</th><th>Amount</th><th>Statement</th><th></th></tr></thead>;
   return (
@@ -3346,7 +3890,7 @@ function PaymentsScreen({ lang, money, role }) {
     setForm({ order: '', method: 'mpesa', amount: '', txn: '', date: SAFI_TIME.day() });
   }
 
-  const diffOf = (x) => (x.verified && x.stmtAmount != null) ? Math.round(x.stmtAmount - x.amount) : null;
+  const diffOf = (x) => (x.verified && x.stmtAmount != null) ? Math.round(x.stmtAmount - safiCodeTotal(x)) : null;
   const ledgerRows = (list) => !diffF ? list : list.filter(x => { const d = diffOf(x); return d != null && (diffF === 'short' ? d < 0 : diffF === 'over' ? d > 0 : d === 0); });
   function pickDiff(k) {
     setDiffF(v => v === k ? null : k);
@@ -3477,7 +4021,7 @@ function PaymentsScreen({ lang, money, role }) {
                   ? <button className="safi-rowlink" onClick={() => { setVPin(''); setPinFor(r); }}>{t('verify', lang)} →</button>
                   : <span className="safi-cell-sub" title="Only Management can verify payments">🔒 Mgmt</span>;
                 if (r.stmtAmount == null) return <span title={r.verifiedBy === 'manual' ? 'Verified manually (PIN)' : 'Verified'}><span className="safi-tick safi-tick--full safi-vtick"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></svg></span></span>;
-                const d = Math.round(r.stmtAmount - r.amount);
+                const d = Math.round(r.stmtAmount - safiCodeTotal(r));
                 if (d === 0) return <span title={`Statement KES ${r.stmtAmount.toLocaleString()}`}><span className="safi-tick safi-tick--full safi-vtick"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></svg></span></span>;
                 return <span className={`safi-vres safi-vres--${d > 0 ? 'up' : 'down'}`} title={`Statement shows KES ${r.stmtAmount.toLocaleString()}`}>{d > 0 ? '+' : '−'}{Math.abs(d).toLocaleString()}</span>;
               } },
@@ -3502,7 +4046,7 @@ function PaymentsScreen({ lang, money, role }) {
           </Card>
         );
       })() : (() => {
-        const diffs = rows.filter(r => r.verified && r.stmtAmount != null).map(r => ({ r, d: Math.round(r.stmtAmount - r.amount) }));
+        const diffs = rows.filter(r => r.verified && r.stmtAmount != null).map(r => ({ r, d: Math.round(r.stmtAmount - safiCodeTotal(r)) }));
         const short = diffs.filter(x => x.d < 0), over = diffs.filter(x => x.d > 0), exact = diffs.filter(x => x.d === 0);
         const sumS = short.reduce((s, x) => s + x.d, 0), sumO = over.reduce((s, x) => s + x.d, 0);
         return (
@@ -3748,6 +4292,17 @@ function ShiftModal({ open, onClose, money }) {
         <div className="safi-form">
           <div className="safi-mini-cust__row"><span>Attendant</span><b>{(D.staff.find(s => s.id === sh.staff) || staff).name}</b></div>
           <div className="safi-mini-cust__row"><span>Opened</span><b>{sh.openedAtLabel}</b></div>
+          {(() => { const day = SAFI_TIME.day(); const P = { from: day, to: day }; const T = hoRiderTotals(D, P.from, P.to);
+            const shopN = D.orders.filter(o => o.handover && o.handover.how === 'shop' && String(o.handover.at || '').startsWith(day)).length;
+            const del = T.reduce((a, r) => a + r.delivered, 0), outN = D.orders.filter(o => o.status === 'ready' && o.handover && o.handover.how === 'rider' && !o.handover.deliveredAt).length;
+            const fail = T.reduce((a, r) => a + r.failed, 0), wait = D.orders.filter(o => o.status === 'ready' && hoOpen(o)).length;
+            return <div className="safi-ho__shift">
+              <b>Hand-overs today</b>
+              <div className="safi-mini-cust__row"><span>Delivered by riders · collected at shop</span><b>{del} · {shopN}</b></div>
+              {fail > 0 && <div className="safi-mini-cust__row"><span>Failed deliveries</span><b>{fail}</b></div>}
+              <div className="safi-mini-cust__row"><span>Still out with riders</span><b className={outN ? 'safi-rb__owe' : ''}>{outN}</b></div>
+              <div className="safi-mini-cust__row"><span>Ready, hand-over not recorded</span><b className={wait ? 'safi-rb__owe' : ''}>{wait}</b></div>
+            </div>; })()}
           <div className="safi-mini-cust__row"><span>Opening float</span><b className="safi-mono">{money(sh.openingFloat)}</b></div>
           <label>Cash counted in the drawer now
             <input className="safi-input safi-mono" inputMode="numeric" value={counted} placeholder="0"
@@ -3785,4 +4340,4 @@ function ShiftModal({ open, onClose, money }) {
   );
 }
 
-Object.assign(window, { FrontDeskDashboard, NewOrder, OrdersQueue, OrderDetail, Receipt, CustomersScreen, PaymentsScreen, PackagesScreen, IssuesScreen, AddCustomerModal, PaymentModal, ShiftModal });
+Object.assign(window, { HandOversCard, FrontDeskDashboard, NewOrder, OrdersQueue, OrderDetail, Receipt, CustomersScreen, PaymentsScreen, PackagesScreen, IssuesScreen, AddCustomerModal, PaymentModal, ShiftModal });

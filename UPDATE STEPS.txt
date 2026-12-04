@@ -1,8 +1,92 @@
-VAZI SAFI LMS v2.6.5  (complete: includes everything up to 2.6.4)
+VAZI SAFI LMS v2.6.7  (complete: includes everything up to 2.6.6)
 
 COPY: paste everything in this folder into Documents/Vazi Safi/Laundry Management System
 and choose Replace (desktop and supabase folders here are complete, so replacing is safe).
-No new SQL to run (13_usiu_dec10.sql is the one you ran on 19 Nov: USIU offer until 10 Dec 2026).
+BEFORE PUBLISHING: Supabase → SQL Editor → New query → paste ALL of
+  supabase/RUN_FOR_2.6.7.sql → Run. (It is 16 + 17 + 18 in one; safe to run again.)
+  · 16: payment checks (statement amount, who verified) sync to every laptop
+  · 17: hand-over column (who took each order out)
+  · 18: Karibu15 offer: 15%, 14 days, on, laundry items only
+  The last table it shows should list karibu15 with 15 · 14 · true · true.
+
+NEW IN 2.6.7
+- Orders: going to another screen and back keeps your filters (e.g. Any date, Hand-over due)
+  for the rest of the day instead of jumping back to Today.
+- Hand-over (order page, under Order notes). When an order is Ready:
+  · "Collected at the shop": records Handed over by (the attendant on duty; another name can be picked).
+  · "Send with a rider": pick the rider; the attendant on duty is recorded as Assigned by, with the
+    time. The order shows Out for delivery · with <rider>. "Change rider" if needed. The rider's
+    delivery note follows the new rider. "Mark delivered" closes it.
+  · Collected at the shop: the balance must be paid first (as before).
+  · With a rider: the rider is assigned even when the balance is unpaid (the client pays at the
+    door or to the paybill). If a balance is still due, "Mark delivered" asks for the payment
+    (M-Pesa / Bank / Cash, amount, code), records it and marks the order delivered.
+  · Collect balance on a Ready order (full payment): a required question "Where is the order?"
+    Still at the shop (payment only) · Collected at the shop (handed over by the attendant on duty)
+    · Send with a rider (pick the rider; the order goes Out for delivery and the Hand-over card
+    then shows Mark delivered / Not delivered). If a rider was already assigned, the rider is
+    locked and the choice is Delivered / Not delivered yet (payment only).
+  · Paid at intake: on the day it goes out, Send with a rider (Hand-over card or the orange bar)
+    puts it Out for delivery with Mark delivered / Not delivered.
+  · Every Ready order (paid at intake or not) shows an orange bar at the top of its page:
+    "When it leaves the shop, record who took it out" with the two hand-over buttons.
+  · Orders list: every Ready order with nobody recorded as taking it out carries a small orange ⚑
+    next to "Ready" (yellow ⚑ while out with a rider, not yet confirmed). The flag goes once the
+    hand-over is recorded. "⚑ Hand-over due · N" filter shows them all, any date.
+  · An order can only leave Ready through the Hand-over card, Collect balance (with the question
+    above) or Pickup & Delivery; the Advance button never moves an order to Collected.
+  · Closing check: orders sent with a rider but not marked delivered appear in the before-closing
+    window with the machines list ("Delivered" / "Back in shop"), and stay there the next morning
+    until settled.
+  · Finishing a delivery in Pickup & Delivery also records that rider as the one who delivered it.
+  · "Hand-overs" list also shows every Ready order not yet handed over (any date) as
+    "⚑ Waiting", with Paid / Balance and how long it has been ready. Tap a row to open the order.
+    A payment recorded with "Still at the shop" leaves the order here (and flagged in Orders)
+    until someone records who took it out.
+  · Not delivered: while an order is out with a rider, "Not delivered" asks why (Client not in /
+    Wrong address / Client asked for another day / Client did not pay / Other + note). The order
+    goes back to waiting (flag returns); every failed attempt is kept with rider, time and reason
+    and shows on the order, in the Hand-overs list and in the PDF. "Back in shop" in the closing
+    window is recorded the same way.
+  · Hand-overs shows per rider: delivered, still out, failed; the PDF has a "By rider" table.
+  · Every hand-over needs an attendant on duty (they are recorded as Assigned by / Handed over by /
+    Marked delivered by); with nobody on duty the app asks to set one first.
+  · Summaries: Hand-overs has Today / 7 days / 30 days / This month / Last month (and the PDF).
+    Close shift shows "Hand-overs today": delivered · at shop, failed, still out, and
+    Ready orders with no hand-over recorded.
+  · "Hand-overs" list is in order date order, newest first. "Download PDF" saves what is on screen
+    (period and filter) as "Hand over report.pdf" in Downloads: totals delivered / out / at shop /
+    waiting, then every order with who took it out and who assigned or handed it over.
+  · "Hand-overs" list: who took each order out and who assigned them, Today / 7 days / 30 days,
+    filter by rider or At shop. Pickup & Delivery → "Hand-overs" button (Front Desk and
+    Management), and at the top of Rider notes (Management).
+- Running bill and statement:
+  · Shows for every customer (even one order). Statement period: This month (default), Last month,
+    All (from 1 Nov 2026) or Custom dates. Earlier activity shows as Brought forward.
+  · In the app, one M-Pesa/bank code paying several orders is one line. Orders carry a tag:
+    Paid ✓ · N left · Unpaid · Paid from credit. A payment with money left over shows "N credit".
+  · PDF: the chosen period, payments order by order ("to SF-…"), any extra as "kept as credit",
+    Balance column in black, Running balance purple at zero, red when owed, green when in credit.
+- Credit on account: "Pay towards account" now takes more than is owed. The extra is kept as
+  credit (same code, same date) and pays the customer's next order automatically. The Payment box
+  shows "Credit (for next orders)" instead of a minus balance.
+- Statement checks: one code split over several orders is compared with the statement as a
+  whole (sum of its lines), so split payments no longer show false +/− differences.
+- Payment checks reach every laptop: the statement amount and the +/− difference shown after
+  "Upload statement & verify" on one laptop now sync to all of them. A laptop that never saw the
+  check can no longer undo it (verified stays verified; the statement amount is kept).
+- One phone number = one customer. Adding a customer (New Order → + New customer, or
+  Customers → Add) with a number already on file is refused: the app says who it belongs to and
+  uses that customer instead. Editing a customer's number to one already used is refused too.
+  Importing a customer list skips numbers already on file (and repeats inside the file).
+- Customers (Management): "Same phone · N" chip lists every number used by more than one customer.
+  Tick the record to keep, press Merge: the others' orders, payments, pickups, delivery cards and
+  messages move to it, totals are added up, and the extra records are deleted on every laptop.
+
+NEW IN 2.6.6
+- Management Dashboard top cards now show THIS MONTH and start again from zero on the 1st:
+  Revenue · December, Expenses · December, Operating profit · December, Net profit · December.
+  The running all-time totals stay in the Period summary below (All-time button).
 
 NEW IN 2.6.5
 - October 2026 was the testing month:

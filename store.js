@@ -390,6 +390,11 @@ window.SAFI_STORE = (() => {
   // The teller on duty is a synced setting; never read the old per-laptop copy directly.
   // Directors / managers are never the attendant on duty.
   const isMgmtRole = (st) => !!st && /director|manager|owner/i.test(st.role || '');
+  const staffNameOf = (id) => ((state.staff || []).find(x => x.id === id) || {}).name || '';
+  const CREDIT_FROM = '2026-11-01';
+  const ledgerOf = (orderId) => Math.round((state.payments || []).reduce((a, p) => a + (p.order === orderId ? Number(p.amount) || 0 : 0), 0));
+  const customerBills = (cid) => (state.orders || []).filter(o => cid && o.customer === cid && !o.rewashOf && !o.refunded
+    && (Number(o.total) || 0) > 0 && String(o.in || '') >= CREDIT_FROM).sort((a, b) => String(a.in).localeCompare(String(b.in)));
   const curStaff = () => {
     // The synced setting wins, including '' (nobody on duty, e.g. after the 06:00 reset).
     const id = (state.settings && 'currentStaffId' in state.settings) ? (state.settings.currentStaffId || '') : (state.currentStaffId || '');
@@ -570,6 +575,118 @@ window.SAFI_STORE = (() => {
         { rider: card.rider, short: card.amountDue - next.receivedAmount });
       save();
       return next;
+    },
+
+    // ── Who took the order out (v2.6.7) ───────────────────
+    // order.handover = { how: 'shop', by, at }                         collected at the counter
+    //                | { how: 'rider', by: riderId, assignedBy, at,     sent with a rider
+    //                    deliveredAt, markedBy }
+    // Names are staff ids. "at" values are local stamps "2026-12-03 14:05".
+    // late: the rider was only recorded after the delivery (when the balance was collected).
+    sendWithRider(orderId, riderId, late) {
+      const o = state.orders.find(x => x.id === orderId);
+      if (!o || !riderId) return false;
+      const prev = o.handover && o.handover.how === 'rider' && !o.handover.deliveredAt ? o.handover : null;
+      const tries = (o.handover && o.handover.attempts) || null;
+      const h = { how: 'rider', by: riderId, assignedBy: curStaff(), at: stamp(), ...(late ? { late: true } : {}), ...(tries ? { attempts: tries } : {}) };
+      state.orders = state.orders.map(x => x.id === orderId ? { ...x, handover: h } : x);
+      // The rider's delivery note follows the order (only while it is still out).
+      state.deliveryCards = (state.deliveryCards || []).map(c => c.order === orderId && !c.returnedAt ? { ...c, rider: riderId } : c);
+      audit('order.rider', orderId, `${prev ? 'Rider changed to' : 'Sent with'} ${staffNameOf(riderId)}, assigned by ${staffNameOf(h.assignedBy) || '—'}`, { rider: riderId, assignedBy: h.assignedBy });
+      save();
+      return true;
+    },
+    markDelivered(orderId) {
+      const o = state.orders.find(x => x.id === orderId);
+      if (!o || !o.handover || o.handover.how !== 'rider') return false;
+      if ((o.total || 0) - (o.paid || 0) > 0) return false; // balance first
+      const h = { ...o.handover, deliveredAt: stamp(), markedBy: curStaff() };
+      state.orders = state.orders.map(x => x.id === orderId ? { ...x, handover: h } : x);
+      audit('order.delivered', orderId, `Delivered by ${staffNameOf(h.by)}, marked by ${staffNameOf(h.markedBy) || '—'}`, { rider: h.by });
+      save();
+      this.setStatus(orderId, 'collected');
+      return true;
+    },
+    // Delivery finished from Pickup & Delivery: keep the rider who was assigned there.
+    deliveredFromDispatch(orderId, riderId) {
+      const o = state.orders.find(x => x.id === orderId);
+      if (!o) return false;
+      const base = o.handover && o.handover.how === 'rider' ? o.handover : { how: 'rider', by: riderId || '', assignedBy: curStaff(), at: stamp(), via: 'dispatch', ...(o.handover && o.handover.attempts ? { attempts: o.handover.attempts } : {}) };
+      const h = { ...base, by: base.by || riderId || '', deliveredAt: stamp(), markedBy: curStaff() };
+      state.orders = state.orders.map(x => x.id === orderId ? { ...x, handover: h } : x);
+      audit('order.delivered', orderId, `Delivered by ${staffNameOf(h.by) || '—'} (Pickup & Delivery)`, { rider: h.by });
+      save();
+      return true;
+    },
+    // Rider came back without delivering: keep the attempt (who, when, why); the order is
+    // waiting for a hand-over again.
+    failedDelivery(orderId, reason) {
+      const o = state.orders.find(x => x.id === orderId);
+      if (!o || !o.handover || o.handover.how !== 'rider' || o.handover.deliveredAt) return false;
+      const h0 = o.handover;
+      const attempts = [...(h0.attempts || []), { rider: h0.by, assignedBy: h0.assignedBy || '', outAt: h0.at, backAt: stamp(), reason: reason || '', by: curStaff() }];
+      state.orders = state.orders.map(x => x.id === orderId ? { ...x, handover: { how: 'none', attempts } } : x);
+      audit('order.notdelivered', orderId, `Not delivered by ${staffNameOf(h0.by)}: ${reason || '—'}`, { rider: h0.by });
+      save();
+      return true;
+    },
+    collectAtShop(orderId, byId) {
+      const o = state.orders.find(x => x.id === orderId);
+      if (!o) return false;
+      if ((o.total || 0) - (o.paid || 0) > 0) return false;
+      const tries = (o.handover && o.handover.attempts) || null;
+      const h = { how: 'shop', by: byId || curStaff(), at: stamp(), ...(tries ? { attempts: tries } : {}) };
+      state.orders = state.orders.map(x => x.id === orderId ? { ...x, handover: h } : x);
+      audit('order.handover', orderId, `Collected at the shop, handed over by ${staffNameOf(h.by) || '—'}`, { by: h.by });
+      save();
+      this.setStatus(orderId, 'collected');
+      return true;
+    },
+    onDutyId: () => curStaff(),
+
+    // ── Credit on account (v2.6.7) ─────────────────────────
+    // An account payment bigger than what is owed is kept on the newest order it paid
+    // (that order's "paid" goes above its total). The extra is credit. When the customer
+    // has an unpaid order, the credit moves to it: the payment line is split (same code,
+    // same date), so cash received is never counted twice.
+    creditOf(customerId) {
+      return customerBills(customerId).reduce((a, o) => a + Math.max(0, ledgerOf(o.id) - (Number(o.total) || 0)), 0);
+    },
+    applyCredit(customerId) {
+      const bills = customerBills(customerId);
+      const over = bills.filter(o => ledgerOf(o.id) > (Number(o.total) || 0));
+      const owe = bills.filter(o => ledgerOf(o.id) < (Number(o.total) || 0));
+      if (!over.length || !owe.length) return 0;
+      let moved = 0;
+      for (const t of owe) {
+        let need = (Number(t.total) || 0) - ledgerOf(t.id);
+        for (const src of over) {
+          if (need <= 0) break;
+          let spare = ledgerOf(src.id) - (Number(src.total) || 0);
+          const lines = state.payments.filter(p => p.order === src.id && p.method !== 'refund' && (Number(p.amount) || 0) > 0)
+            .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+          for (const ln of lines) {
+            if (need <= 0 || spare <= 0) break;
+            const x = Math.min(need, spare, Number(ln.amount) || 0);
+            if (x <= 0) continue;
+            if (x === Number(ln.amount)) {
+              state.payments = state.payments.map(p => p.id === ln.id ? { ...p, order: t.id } : p);
+            } else {
+              state.payments = state.payments.map(p => p.id === ln.id ? { ...p, amount: Number(p.amount) - x } : p);
+              const np = { ...ln, id: nextId('p'), order: t.id, amount: x };
+              delete np.stmtAmount;
+              state.payments = [np, ...state.payments];
+            }
+            need -= x; spare -= x; moved += x;
+            audit('payment.credit', t.id, `KES ${x} credit (${ln.txn || ln.method}) moved from ${src.id}`, { from: src.id, txn: ln.txn || '' });
+          }
+        }
+      }
+      if (!moved) return 0;
+      const ids = new Set(bills.map(o => o.id));
+      state.orders = state.orders.map(o => ids.has(o.id) && !o.refunded ? { ...o, paid: ledgerOf(o.id) } : o);
+      save();
+      return moved;
     },
 
     // ── Handover ───────────────────────────────────────────
@@ -810,6 +927,8 @@ window.SAFI_STORE = (() => {
         state.orders = state.orders.map(o => o.id === rewashOf ? { ...o, rewashedBy: id } : o);
       }
       save();
+      // Credit on account pays the new order straight away.
+      if (customerId && !rewashOf) { try { if (this.applyCredit(customerId)) return state.orders.find(o => o.id === id) || order; } catch (e) {} }
       return order;
     },
     updateOrder(id, patch) {
@@ -832,7 +951,7 @@ window.SAFI_STORE = (() => {
         // Holding sits between Washing and Drying and is not in the stage list.
         const idx = o.status === 'holding' ? ST.indexOf('washing') : o.status === 'finalhold' ? ST.indexOf('drying') : ST.indexOf(o.status);
         const next = ST[Math.min(idx + 1, ST.length - 1)];
-        if (next === 'collected' && (o.total || 0) - (o.paid || 0) > 0) return o; // balance first
+        if (next === 'collected') return o; // leaving the shop only through Hand-over (who took it out)
         if (next !== o.status) stageMark(id, next);
         return { ...o, status: next };
       });
@@ -984,7 +1103,54 @@ window.SAFI_STORE = (() => {
     },
 
     // ── Customers ──────────────────────────────────────────
+    // One phone number = one customer. Key: country code + the number's digits (no leading 0).
+    phoneKey(prefix, phone) {
+      const pd = String(prefix || '+254').replace(/\D/g, '') || '254';
+      let d = String(phone || '').replace(/\D/g, '');
+      if (d.startsWith(pd) && d.length > 9) d = d.slice(pd.length);
+      d = d.replace(/^0+/, '');
+      if (pd === '254') d = d.slice(-9);
+      return d.length >= 7 ? pd + '|' + d : '';
+    },
+    findByPhone(prefix, phone, exceptId) {
+      const k = this.phoneKey(prefix, phone);
+      if (!k) return null;
+      return state.customers.find(c => c.id !== exceptId && this.phoneKey(c.prefix, c.phone) === k) || null;
+    },
+    // Customers sharing a phone number (entered more than once before 2.6.7), biggest first.
+    duplicatePhones() {
+      const by = new Map();
+      for (const c of state.customers) { const k = this.phoneKey(c.prefix, c.phone); if (!k) continue; (by.get(k) || by.set(k, []).get(k)).push(c); }
+      return [...by.values()].filter(g => g.length > 1).sort((a, b) => b.length - a.length);
+    },
+    // Move everything from `otherIds` onto `keepId` (orders, pickups, delivery cards, messages),
+    // add up their counts, then the duplicates can be deleted.
+    mergeCustomers(keepId, otherIds) {
+      const keep = state.customers.find(c => c.id === keepId);
+      const others = state.customers.filter(c => otherIds.includes(c.id) && c.id !== keepId);
+      if (!keep || !others.length) return 0;
+      const ids = new Set(others.map(c => c.id));
+      const moved = state.orders.filter(o => ids.has(o.customer)).map(o => o.id);
+      const movedSet = new Set(moved);
+      state.orders = state.orders.map(o => ids.has(o.customer) ? { ...o, customer: keepId } : o);
+      state.payments = (state.payments || []).map(p => movedSet.has(p.order) ? { ...p, customer: keep.name } : p);
+      state.dispatch = (state.dispatch || []).map(d => ids.has(d.customerId) ? { ...d, customerId: keepId } : d);
+      state.deliveryCards = (state.deliveryCards || []).map(d => ids.has(d.customer) ? { ...d, customer: keepId } : d);
+      state.messages = (state.messages || []).map(m => ids.has(m.customerId) ? { ...m, customerId: keepId } : m);
+      const sum = (k) => others.reduce((s, c) => s + (Number(c[k]) || 0), Number(keep[k]) || 0);
+      const extra = {};
+      if (!keep.location) extra.location = (others.find(c => c.location) || {}).location || '';
+      if (!keep.source) { const q = others.find(c => c.source); if (q) Object.assign(extra, { source: q.source, offerPct: q.offerPct, offerUntil: q.offerUntil }); }
+      const joined = [keep, ...others].map(c => c.joined).filter(Boolean).sort()[0] || keep.joined;
+      state.customers = state.customers.map(c => c.id === keepId ? { ...c, ...extra, orders: sum('orders'), spend: sum('spend'), loyalty: sum('loyalty'), joined } : c);
+      audit('customer.merge', keepId, `${keep.name} ${keep.phone} ← ${others.map(c => c.name).join(', ')} (${moved.length} orders moved)`);
+      save();
+      return moved.length;
+    },
     addCustomer({ name, phone, prefix, group, location }) {
+      // Never a second customer for the same number: hand back the one already there.
+      const same = this.findByPhone(prefix || '+254', phone);
+      if (same) return same;
       const id = nextId('c');
       const today = SAFI_TIME.day();
       const c = { id, name, phone: SAFI_PHONE(prefix || '+254', phone), prefix: prefix || '+254', group: group || 'normal', location: location || '', joined: today, joinedAt: SAFI_TIME.stamp(), orders: 0, spend: 0, loyalty: 0 };
@@ -1026,6 +1192,11 @@ window.SAFI_STORE = (() => {
         };
       });
       added.forEach(a => { a.phone = SAFI_PHONE(a.prefix, a.phone); });
+      // Skip numbers already on file (or repeated in the file): one number, one customer.
+      const seen = new Set(state.customers.map(c => this.phoneKey(c.prefix, c.phone)).filter(Boolean));
+      const fresh = added.filter(a => { const k = this.phoneKey(a.prefix, a.phone); if (!k) return true; if (seen.has(k)) return false; seen.add(k); return true; });
+      this.lastImportSkipped = added.length - fresh.length;
+      added.length = 0; added.push(...fresh);
       state.customers = [...added, ...state.customers];
       save();
       return added.length;

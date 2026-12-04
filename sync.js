@@ -57,6 +57,36 @@
     } catch (e) {}
   }
 
+  // Statement amount / who verified a payment: two payment columns added by
+  // supabase/16_payment_audit_sync.sql. Sent only once the cloud has them.
+  let V16 = false;
+  try { V16 = localStorage.getItem('safi_cols_v16') === '1'; } catch (e) {}
+  let v16Tried = 0;
+  async function probeV16() {
+    if (V16 || Date.now() - v16Tried < 3600e3) return;
+    v16Tried = Date.now();
+    try {
+      await C().raw('/rest/v1/payments?select=stmt_amount,verified_by&limit=1', { method: 'GET' });
+      V16 = true;
+      try { localStorage.setItem('safi_cols_v16', '1'); } catch (e) {}
+    } catch (e) {}
+  }
+
+  // Who took an order out (rider / handed over at the shop): one jsonb column on orders,
+  // added by supabase/17_handover.sql. Sent only once the cloud has it.
+  let V17 = false;
+  try { V17 = localStorage.getItem('safi_cols_v17') === '1'; } catch (e) {}
+  let v17Tried = 0;
+  async function probeV17() {
+    if (V17 || Date.now() - v17Tried < 3600e3) return;
+    v17Tried = Date.now();
+    try {
+      await C().raw('/rest/v1/orders?select=handover&limit=1', { method: 'GET' });
+      V17 = true;
+      try { localStorage.setItem('safi_cols_v17', '1'); } catch (e) {}
+    } catch (e) {}
+  }
+
   let BRANCH = 'main';
 
   // Money recorded against each order in the payments ledger (cached per payments list).
@@ -110,22 +140,29 @@
         cashier_id: r.cashier || null, shift_id: r.shift || null,
         received_at: tsNow(r.in), due_at: ts(r.due),
         // Sent only once the cloud has the columns (supabase/08_tracking_points.sql).
-        ...(V8 ? { track_code: r.track || null, points_redeemed: n(r.pointsRedeemed) } : {}) }),
+        ...(V8 ? { track_code: r.track || null, points_redeemed: n(r.pointsRedeemed) } : {}),
+        ...(V17 ? { handover: r.handover || null } : {}) }),
       down: (r) => ({ id: r.id, customer: r.customer_id || '', status: r.status, queueNo: r.queue_no,
         tag: r.tag, total: Number(r.total), discount: Number(r.discount), discountPct: Number(r.discount_pct),
         paid: Number(r.paid), method: r.method || '—', txn: r.txn, notes: r.notes,
         rewashOf: r.rewash_of || '', rewashedBy: r.rewashed_by || '', cashier: r.cashier_id || '',
         shift: r.shift_id || '', in: fromTs(r.received_at), due: fromTs(r.due_at), items: [],
         ...(r.track_code ? { track: r.track_code } : {}),
-        ...(Number(r.points_redeemed) ? { pointsRedeemed: Number(r.points_redeemed) } : {}) }),
+        ...(Number(r.points_redeemed) ? { pointsRedeemed: Number(r.points_redeemed) } : {}),
+        ...(r.handover ? { handover: r.handover } : {}) }),
     },
     {
       key: 'payments', table: 'payments', pk: 'id', branch: true,
       up: (r) => ({ id: r.id, branch_id: BRANCH, order_id: r.order || null, customer: s(r.customer),
         method: r.method || 'cash', amount: n(r.amount), txn: s(r.txn), verified: !!r.verified,
-        paid_at: tsNow(r.date) }),
+        paid_at: tsNow(r.date),
+        // Every row carries both keys (one upload must have the same columns); null/'' when not
+        // known here, and the cloud then keeps what it has (16_payment_audit_sync.sql).
+        ...(V16 ? { stmt_amount: r.stmtAmount != null ? Math.round(Number(r.stmtAmount) || 0) : null, verified_by: r.verifiedBy ? s(r.verifiedBy) : null } : {}) }),
       down: (r) => ({ id: r.id, date: fromTs(r.paid_at), order: r.order_id || '', customer: r.customer,
-        method: r.method, amount: Number(r.amount), txn: r.txn, verified: r.verified }),
+        method: r.method, amount: Number(r.amount), txn: r.txn, verified: r.verified,
+        ...(r.stmt_amount != null ? { stmtAmount: Number(r.stmt_amount) } : {}),
+        ...(r.verified_by ? { verifiedBy: r.verified_by } : {}) }),
     },
     {
       key: 'expenses', table: 'expenses', pk: 'id', branch: true,
@@ -430,7 +467,14 @@
     if (t.key === 'orders') {
       if ('track_code' in u && !u.track_code) { u = { ...u }; delete u.track_code; }
       if ('points_redeemed' in u && !u.points_redeemed) { u = { ...u }; delete u.points_redeemed; }
+      if ('handover' in u && !u.handover) { u = { ...u }; delete u.handover; }
       return H([u, r.items || []]);
+    }
+    // A payment with no statement check hashes as before the columns existed (no mass re-send).
+    if (t.key === 'payments' && 'stmt_amount' in u) {
+      u = { ...u };
+      if (u.stmt_amount == null) delete u.stmt_amount;
+      if (!u.verified_by) delete u.verified_by;
     }
     return H(u);
   };
@@ -440,6 +484,8 @@
   let restore = [];
   async function pushChanged(b) {
     await probeV8();
+    await probeV16();
+    await probeV17();
     const st = S().get();
     const ids = {};
     for (const k of ['customers', 'orders', 'staff', 'services', 'expenseCategories', 'dispatch'])

@@ -168,6 +168,17 @@ function OwnerDashboard({ lang, money, setView, setActiveOrderId }) {
   const totalCollected = D.orders.reduce((s, o) => s + (o.paid || 0), 0);
   const outstanding = Math.max(0, totalRevenue - totalCollected);
   const netProfit = totalRevenue - totalExpenses;
+  // Top cards: this calendar month only (back to zero on the 1st). All-time stays in the
+  // Period summary below.
+  const monthKey = todayStr.slice(0, 7);
+  const monthName = new Date(monthKey + '-01T00:00').toLocaleDateString('en-KE', { month: 'long' });
+  const mOrders = D.orders.filter(o => String(o.in || '').startsWith(monthKey));
+  const mExp = D.expenses.filter(e => String(e.date || '').startsWith(monthKey));
+  const mRevenue = mOrders.reduce((s, o) => s + (o.total || 0), 0);
+  const mCollected = mOrders.reduce((s, o) => s + (o.paid || 0), 0);
+  const mUnpaid = Math.max(0, mRevenue - mCollected);
+  const mExpenses = mExp.reduce((s, e) => s + (e.amount || 0), 0);
+  const mOpCosts = mExp.filter(e => !window.costGroupOf || window.costGroupOf(D, e) !== 'special').reduce((s, e) => s + (e.amount || 0), 0);
 
   const topCustomers = [...D.customers].sort((a, b) => b.spend - a.spend).slice(0, 5);
 
@@ -228,25 +239,25 @@ function OwnerDashboard({ lang, money, setView, setActiveOrderId }) {
       <div className="safi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
         <StatCard label={t('revenue_today', lang)} value={money(today)} delta={`${todayOrders.length} orders · ${money(collectedToday)} collected`} icon="wallet"/>
         <StatCard label="Expenses today" value={money(expensesToday)} deltaKind="down" delta={`${expensesTodayList.length} ${expensesTodayList.length === 1 ? 'entry' : 'entries'} today`} icon="box"/>
-        <StatCard label="Total revenue" value={money(totalRevenue)} delta={`${money(totalCollected)} collected · ${money(outstanding)} unpaid`} icon="chart"/>
-        <StatCard label="Total expenses" value={money(totalExpenses)} deltaKind="down" delta="all-time" icon="box"/>
+        <StatCard label={`Revenue · ${monthName}`} value={money(mRevenue)} delta={`${mOrders.length} orders · ${money(mCollected)} collected · ${money(mUnpaid)} unpaid`} icon="chart"/>
+        <StatCard label={`Expenses · ${monthName}`} value={money(mExpenses)} deltaKind="down" delta={`${mExp.length} ${mExp.length === 1 ? 'entry' : 'entries'} this month`} icon="box"/>
       </div>
       <div className="safi-grid safi-grid--4 safi-profit-row">
         <div className="safi-stat safi-stat--op">
           <div className="safi-stat__top">
-            <div className="safi-stat__label">Operating profit</div>
+            <div className="safi-stat__label">Operating profit · {monthName}</div>
             <Icon name="chart" size={16}/>
           </div>
-          <div className="safi-stat__value">{money(totalRevenue - D.expenses.filter(e => !window.costGroupOf || window.costGroupOf(D, e) !== 'special').reduce((s, e) => s + (e.amount || 0), 0))}</div>
-          <div className="safi-stat__delta">revenue − operational costs</div>
+          <div className="safi-stat__value">{money(mRevenue - mOpCosts)}</div>
+          <div className="safi-stat__delta">revenue − operational costs, this month</div>
         </div>
         <div className={`safi-stat safi-stat--accent`}>
           <div className="safi-stat__top">
-            <div className="safi-stat__label">Net profit</div>
+            <div className="safi-stat__label">Net profit · {monthName}</div>
             <Icon name="check" size={16}/>
           </div>
-          <div className="safi-stat__value">{money(netProfit)}</div>
-          <div className="safi-stat__delta">revenue − expenses</div>
+          <div className="safi-stat__value">{money(mRevenue - mExpenses)}</div>
+          <div className="safi-stat__delta">revenue − all expenses, this month</div>
         </div>
       </div>
 
@@ -372,7 +383,7 @@ function ReportsScreen({ lang, money }) {
   const verifiedAll = totalsByMethod.reduce((s, m) => s + m.verified, 0);
   const mpesaPayments = D.payments.filter(p => inRange(p.date)).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const dmt = (s) => { const v = String(s || ''); return v.length >= 16 ? `${v.slice(8, 10)}-${v.slice(5, 7)} ${v.slice(11, 16)}` : v; };
-  const vMark = (p) => { if (!p.verified) return <span className="safi-pill safi-pill--amber">⚠ unverified</span>; const d = p.stmtAmount == null ? 0 : Math.round(p.stmtAmount - p.amount); return d === 0 ? <span className="safi-tick safi-tick--full safi-vtick"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></svg></span> : <span className={`safi-vres safi-vres--${d > 0 ? 'up' : 'down'}`}>{d > 0 ? '+' : '−'}{Math.abs(d).toLocaleString()}</span>; };
+  const vMark = (p) => { if (!p.verified) return <span className="safi-pill safi-pill--amber">⚠ unverified</span>; const d = p.stmtAmount == null ? 0 : Math.round(p.stmtAmount - (window.safiCodeTotal ? window.safiCodeTotal(p) : p.amount)); return d === 0 ? <span className="safi-tick safi-tick--full safi-vtick"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></svg></span> : <span className={`safi-vres safi-vres--${d > 0 ? 'up' : 'down'}`}>{d > 0 ? '+' : '−'}{Math.abs(d).toLocaleString()}</span>; };
 
   const headerTitle = tab === 'daily' ? `Daily Close · ${new Date().toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric' })}` :
                       tab === 'weekly' ? 'This week' : tab === 'monthly' ? 'This month' : `${from} to ${to}`;

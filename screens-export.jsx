@@ -37,7 +37,7 @@ function expBuild(D, kind, from, to) {
     let list = (D.payments || []).filter(p => inR(p.date));
     if (kind === 'reconciled') list = list.filter(p => p.verified);
     list = list.sort((a, b) => String(a.date).localeCompare(String(b.date)));
-    const rows = list.map(p => { const d = p.stmtAmount == null ? '' : K(p.stmtAmount - p.amount);
+    const rows = list.map(p => { const d = p.stmtAmount == null ? '' : K(p.stmtAmount - (window.safiCodeTotal ? window.safiCodeTotal(p) : p.amount));
       return [dm(p.date), orderNo(p.order), p.customer || '', p.method === 'bank' ? 'Bank' : 'M-Pesa', p.txn || '', K(p.amount), p.verified ? 'Verified' : 'Unverified',
         p.verifiedBy === 'manual' ? 'Manual (PIN)' : p.verifiedBy === 'statement' ? 'Statement' : (p.verified ? 'Yes' : ''), p.stmtAmount == null ? '' : K(p.stmtAmount), d === '' ? '' : (d > 0 ? '+' + d : String(d))]; });
     const tot = (f) => K(list.filter(f).reduce((s, p) => s + p.amount, 0)).toLocaleString();

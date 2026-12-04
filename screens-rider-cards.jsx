@@ -253,6 +253,8 @@ function RiderCardsScreen({ setView, setActiveOrderId, money }) {
         <StatCard label="Next note number" value={window.SAFI_STORE.nextCardSerial()} icon="tag"/>
       </div>
 
+      {window.HandOversCard ? <window.HandOversCard setView={setView} setActiveOrderId={setActiveOrderId}/> : null}
+
       <Card title="Rider settlement position" pad={false}>
         <Table
           cols={[

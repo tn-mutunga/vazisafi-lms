@@ -188,15 +188,18 @@ function ClosingCheck() {
   const [ch, cm] = close.split(':').map(Number);
   const closeAt = new Date(d.getFullYear(), d.getMonth(), d.getDate(), ch || 20, cm || 0).getTime();
   const stuck = (D.orders || []).filter(o => o.status === 'washing' || o.status === 'drying');
+  // Sent with a rider but not yet marked delivered: must be settled before closing too.
+  const outs = (D.orders || []).filter(o => o.status === 'ready' && o.handover && o.handover.how === 'rider' && !o.handover.deliveredAt);
   // Orders left in Washing/Drying from an earlier day keep the window up the next morning too,
   // until the attendant moves them on.
   const todayKey = SAFI_TIME.day(new Date(now));
-  const leftOver = stuck.some(o => { const t = (window.SAFI_STORE.stageTimes(o.id) || {})[o.status] || o.in; return String(t || '').slice(0, 10) < todayKey; });
+  const leftOver = stuck.some(o => { const t = (window.SAFI_STORE.stageTimes(o.id) || {})[o.status] || o.in; return String(t || '').slice(0, 10) < todayKey; })
+    || outs.some(o => String(o.handover.at || '').slice(0, 10) < todayKey);
   const late = now >= closeAt - lead * 60e3 || d.getHours() < 6 || leftOver;
-  const key = stuck.map(o => o.id).join(',');
-  useAppEffect(() => { if (enabled && late && stuck.length && now > snooze && window.safiSound) window.safiSound('request'); }, [enabled, late, key, snooze > now]);
+  const key = [...stuck, ...outs].map(o => o.id).join(',');
+  useAppEffect(() => { if (enabled && late && (stuck.length + outs.length) && now > snooze && window.safiSound) window.safiSound('request'); }, [enabled, late, key, snooze > now]);
   // While the window is open: chime every 5 minutes, but stay quiet after 22:00.
-  const showing = enabled && late && stuck.length > 0 && now >= snooze;
+  const showing = enabled && late && (stuck.length + outs.length) > 0 && now >= snooze;
   useAppEffect(() => {
     if (!showing) return;
     const every = Math.max(1, Number(st.closingChimeMin) || 5) * 60e3;
@@ -205,13 +208,14 @@ function ClosingCheck() {
     return () => clearInterval(t);
   }, [showing, st.closingChimeMin, st.closingQuietAt]);
 
-  if (!enabled || !late || !stuck.length || now < snooze) return null;
+  if (!enabled || !late || !(stuck.length + outs.length) || now < snooze) return null;
+  const rname = (id) => ((D.staff || []).find(s => s.id === id) || {}).name || '—';
   const cname = (o) => ((D.customers || []).find(c => c.id === o.customer) || {}).name || orderNo(o.id);
   const S = window.SAFI_STORE;
   return (
     <div className="safi-modal">
       <div className="safi-modal__sheet safi-closewin" style={{ width: 560 }}>
-        <header className="safi-modal__hd"><h3>Before closing: {stuck.length} order{stuck.length === 1 ? '' : 's'} still in the machines</h3></header>
+        <header className="safi-modal__hd"><h3>Before closing: {stuck.length ? `${stuck.length} order${stuck.length === 1 ? '' : 's'} still in the machines` : ''}{stuck.length && outs.length ? ' · ' : ''}{outs.length ? `${outs.length} delivery${outs.length === 1 ? '' : ' orders'} not confirmed` : ''}</h3></header>
         <div className="safi-modal__body">
           <p className="safi-cell-sub" style={{ marginTop: 0 }}>{leftOver && !(now >= closeAt - lead * 60e3) ? <b>These were left in the machines overnight. </b> : null}We close at {close}. Orders must not stay in Washing or Drying overnight. Move each one to where it really is. Final Hold stage is allowed overnight.</p>
           <div className="safi-closecheck">
@@ -226,6 +230,15 @@ function ClosingCheck() {
                 </div>
               </div>
             ))}
+            {outs.length > 0 && <p className="safi-cell-sub" style={{ margin: '10px 0 4px' }}>Out with a rider and not marked delivered. Confirm each one: delivered, or back in the shop.</p>}
+            {outs.map(o => { const bal = Math.max(0, (o.total || 0) - (o.paid || 0)); return (
+              <div key={o.id} className="safi-closecheck__row">
+                <div><b>{cname(o)}</b><span className="safi-cell-sub"> · {orderNo(o.id)}</span><div className="safi-cell-sub">With {rname(o.handover.by)} since {String(o.handover.at || '').slice(11, 16)}{String(o.handover.at || '').slice(0, 10) < todayKey ? ` (${String(o.handover.at).slice(8, 10)}-${String(o.handover.at).slice(5, 7)})` : ''}{bal > 0 ? ` · KES ${bal.toLocaleString('en-KE')} to collect` : ''}</div></div>
+                <div className="safi-closecheck__acts">
+                  <button className="safi-btn safi-btn--sm safi-cc safi-cc--r" onClick={() => { if (bal > 0) { toast(`Open ${orderNo(o.id)} → Collect balance, enter the rider's payment and choose Delivered by a rider`, 'error'); return; } if (S.markDelivered(o.id)) { S.logRelease({ orderId: o.id, tag: o.tag || '', releasedTo: cname(o), balanceAtRelease: 0 }); toast(`${orderNo(o.id)} delivered`, 'success'); } }}>Delivered</button>
+                  <button className="safi-btn safi-btn--sm safi-cc" onClick={() => { S.failedDelivery ? S.failedDelivery(o.id, 'Back in shop at closing') : S.updateOrder(o.id, { handover: null }); toast(`${orderNo(o.id)} back in the shop (Ready)`, 'success'); }}>Back in shop</button>
+                </div>
+              </div>); })}
           </div>
         </div>
         <footer className="safi-modal__ft" style={{ justifyContent: 'flex-end', alignItems: 'center', gap: 10 }}><span className="safi-cell-sub">Remind me in</span><div className="safi-seg">{[Number(st.closingSnoozeA) || 10, Number(st.closingSnoozeB) || 15].map(m => <button key={m} className="safi-seg__btn" onClick={() => setSnooze(Date.now() + m * 60e3)}>{m} min</button>)}</div></footer>
