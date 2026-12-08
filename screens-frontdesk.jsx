@@ -687,11 +687,6 @@ function NewOrder({ setView, setActiveOrderId, lang, money }) {
                 <span className="safi-hint">Read it off the tag you pinned to the bundle.</span>
               </div>
 
-              <div className="safi-callout" style={{ marginBottom: 4 }}>
-                <Icon name="wallet" size={14}/>
-                <span>Payment is captured later via <b>Collect balance</b> on the order detail (with M-Pesa / Bank code).</span>
-              </div>
-
               {(D.settings?.payTo || '') && (
                 <div className="safi-callout safi-callout--lock">
                   <Icon name="lock" size={14}/>
