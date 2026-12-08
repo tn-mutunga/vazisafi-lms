@@ -1418,7 +1418,7 @@ function QrSignupCard() {
 }
 
 // Live sign-up numbers, shown on Customers when the "QR sign-ups" filter is on.
-function CampaignStats() {
+function CampaignStats({ sel = '', onSel } = {}) {
   const D = useStore();
   const [scans, setScans] = useStateX(null);
   const [busy, setBusy] = useStateX(false);
@@ -1457,8 +1457,10 @@ function CampaignStats() {
           const stamp = c => c.joinedCloud || c.joinedAt || c.joined || '';
           const latest = [...cs].sort((a, b) => String(stamp(b)).localeCompare(String(stamp(a)))).slice(0, 8);
           return (
-            <div key={code} className="safi-qr-stats__camp">
-              <b>{window.SAFI_OFFER.nameOf(code)}</b>
+            <div key={code} className={`safi-qr-stats__camp${onSel ? ' is-click' : ''}${sel === code ? ' is-on' : ''}${sel && sel !== code ? ' is-dim' : ''}`}
+              role={onSel ? 'button' : undefined} title={onSel ? (sel === code ? 'Tap to show every QR sign-up again' : `Tap to list only ${window.SAFI_OFFER.nameOf(code)} sign-ups`) : undefined}
+              onClick={() => onSel && onSel(sel === code ? '' : code)}>
+              <b>{window.SAFI_OFFER.nameOf(code)}{sel === code ? <span className="safi-qr-stats__on"> · showing these sign-ups below · tap to clear</span> : onSel ? <span className="safi-qr-stats__hint"> · tap to list</span> : null}</b>
               <div className="safi-qr-stats__nums">
                 <div><span>Sign-ups</span><b>{cs.length}</b></div>
                 <div><span>Today</span><b>{cs.filter(c => c.joined === today).length}</b></div>

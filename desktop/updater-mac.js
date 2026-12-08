@@ -189,7 +189,8 @@ function init({ app, dialog, getWindow, onStatus }) {
       'FREE=$(df -k "$HOME" | awk \'NR==2{print $4}\'); if [ "$FREE" -lt 2000000 ]; then echo "not enough disk space ($FREE KB free)"; open ' + q(bundle) + '; exit 1; fi',
       `NEW=${q(staged.appPath)}`,
       '/usr/bin/xattr -cr "$NEW"',
-      'signapp "$NEW" || { echo "sign failed"; open ' + q(bundle) + '; exit 1; }',
+      // The build from GitHub is usually already validly signed: only re-sign if it is not.
+      'if ! /usr/bin/codesign --verify --deep --strict "$NEW" 2>/dev/null; then signapp "$NEW" || /usr/bin/codesign --force --deep --sign - --timestamp=none "$NEW" || { echo "sign failed"; open ' + q(bundle) + '; exit 1; }; fi',
       '/usr/bin/codesign --verify --deep --strict "$NEW" || { echo "verify failed"; open ' + q(bundle) + '; exit 1; }',
       // 2. Swap.
       `rm -rf ${q(bundle + '.old')}`,
@@ -197,7 +198,7 @@ function init({ app, dialog, getWindow, onStatus }) {
       `if ! /usr/bin/ditto --norsrc --noextattr --noqtn "$NEW" ${q(bundle)}; then rm -rf ${q(bundle)}; mv ${q(bundle + '.old')} ${q(bundle)}; open ${q(bundle)}; exit 1; fi`,
       // 3. Clean up anything the copy picked up, re-sign in place, verify again.
       `/usr/bin/xattr -cr ${q(bundle)}`,
-      `signapp ${q(bundle)}`,
+      `if ! /usr/bin/codesign --verify --deep --strict ${q(bundle)} 2>/dev/null; then signapp ${q(bundle)} || /usr/bin/codesign --force --deep --sign - --timestamp=none ${q(bundle)}; fi`,
       `if ! /usr/bin/codesign --verify --deep --strict ${q(bundle)}; then echo "final verify failed, rolling back"; rm -rf ${q(bundle)}; mv ${q(bundle + '.old')} ${q(bundle)}; open ${q(bundle)}; exit 1; fi`,
       'echo "ok"',
       `rm -rf ${q(bundle + '.old')} ${q(work)}`,

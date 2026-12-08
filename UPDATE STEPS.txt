@@ -1,8 +1,58 @@
-VAZI SAFI LMS v2.6.8  (complete: includes everything up to 2.6.7)
+VAZI SAFI LMS v2.7.1  (complete: includes everything up to 2.6.9; 2.6.10 was never published)
+
+PUBLISH: one Terminal block publishes, waits for GitHub to build, then updates THIS Mac safely
+(data backed up first). Other laptops: Check for updates, with the badge on Synced.
+Never choose "This laptop is correct" on a laptop that has been reset or reinstalled.
 
 COPY: paste everything in this folder into Documents/Vazi Safi/Laundry Management System
 and choose Replace (desktop and supabase folders here are complete, so replacing is safe).
-No new SQL: RUN_FOR_2.6.7.sql (run on 4 Dec) covers this version too.
+SQL: run supabase/RUN_FOR_2.7.1.sql once (Supabase → SQL Editor → paste all → Run). It lets Management
+  deletes stick on every laptop and removes the 4 Karibu15 test sign-ups. No other SQL needed
+  (Karibu15 was set up by RUN_FOR_2.6.7.sql on 4 Dec).
+
+NEW IN 2.7.1
+- Customers: the "Delete all" button is gone (one tap could wipe every customer on every laptop).
+  Tick customers to delete them instead.
+- Deleting in Management (with the PIN) now sticks on every laptop once RUN_FOR_2.7.1.sql is run.
+  If the cloud ever refuses a deletion, the app now says so instead of silently putting it back.
+- Orders list: weighed lines show their weight in the Items column, e.g. "Wash 6.5 kg".
+- Receipts: a first-order welcome offer prints as its own line, e.g. "Karibu15 15% off (laundry) ·
+  first order — KES 105" (also on reprints of orders already taken with the offer).
+- Everything listed under 2.6.10 below.
+
+NEW IN 2.6.10 (included)
+- Faster start: the first sync after opening the app always fetches the other laptops' orders,
+  even if a window is open. Before, an open window (often the morning Closing check listing
+  deliveries not yet confirmed, or Washing/Drying left overnight) held the fetch back for up
+  to 10 minutes, so Today's queue and stats looked empty.
+- The Closing check window no longer holds back fetching at any time (it is not a form).
+- Opening the app no longer downloads the whole activity log every time (only its last 45 days),
+  so the first sync is quicker, and stays quick as the log grows.
+- FIX: "Delivered / Collected today" (and stage times on orders) could drop back to 0 later in
+  the day. Activity from other laptops was kept at the end of this laptop's log, so its 5,000-
+  entry limit trimmed those entries first. The log is now kept newest-first, so only the oldest
+  entries are trimmed. On the first sync after updating, today's entries come back.
+- Today's queue: a blue chip next to the title, "8 at intake · 3 from earlier days": every order
+  still waiting to start washing, whatever day it came in ("· N from earlier days" only when
+  older ones are waiting). Tap it to open Orders → Intake, any date. Hidden when none.
+- Dashboard stage card now starts with Intake: "I-10 → W-0 → D-0 → R-0 → C-0", the orders taken
+  in today by stage (all 10 of today's orders were still at Intake, which the card didn't show).
+- Hand-overs: new orange card "⚑ Not delivered yet · all dates" before the rider cards: every
+  order not yet collected or delivered, whatever the period chosen (waiting + out with riders).
+  Tap it to list them (tap again for All); the PDF follows it too.
+- Hand-overs: tap a rider's card to list the orders that rider took out in the period
+  (same as the rider's chip below); tap again for All.
+- Customers → QR sign-ups: tap a campaign (e.g. USIU Pageant, Karibu15) to list only its
+  sign-ups; the chip shows "QR sign-ups · Karibu15". Tap the campaign again for all QR sign-ups.
+- Payments & Audit: opening it from the dashboard's "Delivered / Collected today" card when
+  nothing has been collected yet today now shows the normal ledger (this month) instead of an
+  empty list with the period buttons hidden.
+- (If you skipped 2.6.9, its changes are included: Hand-overs opens on this month; safer Mac updater.)
+
+NEW IN 2.6.9
+- Hand-overs opens on the current month (e.g. Dec) instead of Today.
+- Mac updater: the downloaded app is only re-signed if its own signature does not check out
+  (re-signing Electron's framework failed with "internal error in Code Signing subsystem").
 
 NEW IN 2.6.8
 - Back button: takes you to the screen you were on before (and the order you had open), not

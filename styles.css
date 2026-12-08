@@ -3738,3 +3738,18 @@ button.safi-syncpill:hover{filter:brightness(.97)}
 .safi-ho__shift{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--paper)}
 .safi-ho__per{padding:10px 16px 0;font-size:12.5px;color:var(--ink-2)}
 .safi-ho__seg .safi-seg__btn.is-active{background:var(--brand);color:#fff;font-weight:600}
+.safi-qhead{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}
+.safi-qchip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;border:1px solid #c7dcf5;background:#eaf3fd;color:#1d5fa8;font:inherit;font-size:12.5px;font-weight:500;cursor:pointer}
+.safi-qchip b{font-size:13.5px}.safi-qchip span{color:#4a7fbf}.safi-qchip:hover{border-color:#1d5fa8}
+.safi-stagecount .is-i{color:#a16207;white-space:nowrap}
+.safi-ho__pend{cursor:pointer;font:inherit;text-align:left;background:#fff1e6;border-color:#f5c9a3}.safi-ho__pend b{color:#c2410c}.safi-ho__pend span{color:#9a4a1c}
+.safi-ho__pend .safi-ho__pn{font-size:22px;font-weight:700;color:#c2410c;line-height:1.1}.safi-ho__pend:hover{border-color:#c2410c}.safi-ho__pend.is-on{background:#c2410c;border-color:#c2410c}.safi-ho__pend.is-on b,.safi-ho__pend.is-on span{color:#fff}
+.safi-ho__rider{cursor:pointer;font:inherit;text-align:left;color:var(--ink)}.safi-ho__rider:hover{border-color:var(--brand)}
+.safi-ho__rider.is-on{background:var(--brand);border-color:var(--brand)}.safi-ho__rider.is-on b,.safi-ho__rider.is-on span{color:#fff}
+.safi-qr-stats__camp.is-click{cursor:pointer;border-radius:12px;padding:10px;margin:-10px;transition:background .15s}
+.safi-qr-stats__camp.is-click:hover{background:var(--brand-soft)}
+.safi-qr-stats__camp.is-on{background:var(--brand-soft);box-shadow:inset 0 0 0 2px var(--brand)}
+.safi-qr-stats__camp.is-dim{opacity:.55}
+.safi-qr-stats__hint{font-weight:400;font-size:12.5px;color:var(--ink-3)}.safi-qr-stats__on{font-weight:600;font-size:12.5px;color:var(--brand)}
+.safi-kg{font-weight:600;color:var(--brand);white-space:nowrap}
+.safi-receipt__welcome dt,.safi-receipt__welcome dd{font-weight:700}

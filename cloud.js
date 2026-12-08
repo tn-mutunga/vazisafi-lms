@@ -229,7 +229,10 @@
 
     // Only one sync at a time. A second request (the button pressed while the timer
     // fired, say) waits for the one already running instead of sending everything twice.
-    syncNow() { return runOnce(() => window.SAFI_SYNC.sync()); },
+    syncNow() { return runOnce(() => window.SAFI_SYNC.sync()).then(r => {
+      // Deletions the cloud refused (shop login) come back: say so instead of leaving people puzzled.
+      if (r && r.refused > 0 && window.toast) window.toast(`${r.refused} deleted record${r.refused === 1 ? '' : 's'} came back: only the owner login can delete from the cloud.`, 'error');
+      return r; }); },
     // Upload only; used while a window is open on screen.
     pushNow() { return runOnce(() => window.SAFI_SYNC.pushOnly()); }
   };
@@ -260,6 +263,7 @@
   let modalSince = 0;
   let lastPushAt = 0;
   let retryStep = 0;
+  let firstSyncDone = false; // the first sync after opening the app always fetches, window or not
   function schedule(ms) {
     if (!cfg.liveSync || !session || !navigator.onLine) return;
     clearTimeout(timer);
@@ -271,7 +275,9 @@
       // While a window is open (a form, the Closing check), fetching other laptops' changes
       // waits, because a refresh mid-typing made the screen jump. Uploading does not wait:
       // it never touches the screen. After 10 minutes of a window left open, sync fully anyway.
-      if (document.querySelector('.safi-modal')) {
+      // The Closing check window is not a form: it never holds the fetch back.
+      const typing = [...document.querySelectorAll('.safi-modal')].some(m => !m.querySelector('.safi-closewin'));
+      if (firstSyncDone && typing) {
         if (!modalSince) modalSince = Date.now();
         if (Date.now() - modalSince < 10 * 60e3) {
           const go = Date.now() - lastPushAt > 55000;
@@ -281,7 +287,7 @@
         }
       }
       modalSince = 0;
-      API.syncNow().then(() => { retryStep = 0; }).catch(() => {
+      API.syncNow().then(() => { retryStep = 0; firstSyncDone = true; }).catch(() => {
         const waits = [30000, 60000, 120000, 300000];
         schedule(waits[Math.min(retryStep++, waits.length - 1)]);
       });

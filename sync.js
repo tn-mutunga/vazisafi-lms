@@ -414,7 +414,13 @@
     let q = `/rest/v1/${table}?select=*&order=updated_at.asc`;
     // Never re-read the deletion log from the start: old deletions of re-used order
     // numbers (SF-2418..) would delete today's real orders with the same number.
-    if (table !== 'deleted_rows' && !fullPulled.has(table)) { fullPulled.add(table); cur = null; }
+    if (table !== 'deleted_rows' && !fullPulled.has(table)) {
+      fullPulled.add(table);
+      // The activity log only grows: on opening the app re-read just the last 45 days of it
+      // (this laptop keeps the newest 5,000 entries), not the whole history. Reading all of
+      // it every start made the first sync slower and slower.
+      cur = table === 'audit_log' ? new Date(Date.now() - 45 * 864e5).toISOString() : null;
+    }
     if (cur) {
       const t = Date.parse(cur);
       if (!isNaN(t)) cur = new Date(t - OVERLAP_MS).toISOString();
@@ -615,6 +621,14 @@
         got++;
       }
       tick(b, t.table, rows);
+    }
+    // Keep the activity log newest-first. Entries from other laptops used to be added at the
+    // end, so the 5,000-entry cap trimmed them first (e.g. today's "Collected" times recorded
+    // on another laptop disappeared, and Delivered / Collected today dropped back to 0).
+    if (Array.isArray(next.auditLog)) {
+      const ms = (x) => Date.parse(x && x.at) || 0;
+      next.auditLog.sort((a, z) => ms(z) - ms(a));
+      if (next.auditLog.length > 5000) next.auditLog.length = 5000;
     }
     if (pulledOrders.length) {
       const items = await itemsFor(pulledOrders);
