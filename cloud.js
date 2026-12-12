@@ -136,6 +136,20 @@
     raw: call,
     rawResponse: callRaw,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    // A few settings rows straight from the cloud (v2.7.1: the 06:00 duty reset checks the
+    // cloud first). null when this laptop is not using the cloud; throws when it can't reach it.
+    async getSettings(keys) {
+      if (!cfg.url || !cfg.anonKey || !cfg.liveSync || !session) return null;
+      const list = (keys || []).map(k => encodeURIComponent('"' + k + '"')).join(',');
+      const rows = await call(`/rest/v1/settings?branch_id=eq.${encodeURIComponent(cfg.branch)}&key=in.(${list})&select=key,value,updated_at`, { method: 'GET' });
+      const out = {};
+      for (const r of rows || []) {
+        let v = r.value;
+        if (v && typeof v === 'object' && !Array.isArray(v) && 'v' in v) v = v.v;
+        out[r.key] = { value: v, at: r.updated_at };
+      }
+      return out;
+    },
 
     getConfig() { return { ...cfg }; },
     setConfig(patch) {

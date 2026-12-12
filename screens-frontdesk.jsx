@@ -213,7 +213,7 @@ function CollectionReminders({ D, money, setView, collectedOrdersToday, collecte
 }
 
 // ─── New Order screen ─────────────────────────────────────────────────────
-function NewOrder({ setView, setActiveOrderId, lang, money }) {
+function NewOrder({ setView, setActiveOrderId, lang, money, shop }) {
   const D = useStore();
   const [customerId, setCustomerId] = useStateFD('');
   const [group, setGroup] = useStateFD('normal');
@@ -427,6 +427,7 @@ function NewOrder({ setView, setActiveOrderId, lang, money }) {
           <Button kind="ghost" icon="search" onClick={() => setShowPreview(true)}>Preview</Button>
           <Button kind="secondary" icon="check" onClick={() => handleSave(false)}>{t('save', lang)}</Button>
           <Button kind="primary" icon="print" onClick={() => handleSave(true)}>{t('save_and_print', lang)}</Button>
+          <Button kind="ghost" icon="download" onClick={() => safiPrintInvoice({ items, customer, effGroup, services: D.services, subtotal, discountPct, discount, total, shop, settings: D.settings || {} })}>Download invoice</Button>
         </>}
       />
 
@@ -701,6 +702,7 @@ function NewOrder({ setView, setActiveOrderId, lang, money }) {
                 <Button kind="ghost" full icon="search" onClick={() => setShowPreview(true)}>Preview</Button>
                 <Button kind="secondary" full icon="check" onClick={() => handleSave(false)}>{t('save', lang)}</Button>
                 <Button kind="primary" full icon="print" onClick={() => handleSave(true)}>{t('save_and_print', lang)}</Button>
+                <Button kind="ghost" full icon="download" onClick={() => safiPrintInvoice({ items, customer, effGroup, services: D.services, subtotal, discountPct, discount, total, shop, settings: D.settings || {} })}>Download invoice</Button>
               </div>
             </div>
           </Card>
@@ -891,6 +893,58 @@ function NewOrder({ setView, setActiveOrderId, lang, money }) {
 }
 
 // ─── Receipt preview (used in New Order before saving) ────────────────────
+// ─── Invoice (v2.7.1) ─────────────────────────────────────────────────────
+// From New Order, before anything is saved: an A4 invoice of what is on the screen
+// (customer, items, discount, total) for a client or their boss to approve. No order is
+// created and nothing changes; the number is the date and time (INV-261212-1430).
+function safiPrintInvoice({ items, customer, effGroup, services, subtotal, discountPct, discount, total, shop, settings }) {
+  if (!items || !items.length) { toast('Add the items first', 'error'); return; }
+  const PR = window.SAFI_PRICING;
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const K = (n) => 'KES ' + Math.round(Number(n) || 0).toLocaleString('en-KE');
+  const now = new Date();
+  const p2 = (n) => String(n).padStart(2, '0');
+  const no = `INV-${String(now.getFullYear()).slice(2)}${p2(now.getMonth() + 1)}${p2(now.getDate())}-${p2(now.getHours())}${p2(now.getMinutes())}`;
+  const day = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const until = new Date(now.getTime() + 14 * 864e5);
+  const rows = items.map(l => {
+    const s = services.find(x => x.id === l.svc) || {};
+    const unitName = (l.unit || s.unit) === 'piece' ? 'pc' : (l.unit || s.unit || '');
+    const rule = l.customPrice == null && PR.ruleFor ? PR.ruleFor(s, effGroup) : null;
+    const unit = rule ? PR.describe(rule) : K(l.customPrice ?? (s.tiers ? s.tiers[effGroup] : 0));
+    const name = l.subtype ? (/^other$/i.test(s.id || '') || /^other$/i.test(s.name || '') ? l.subtype : `${s.name || ''} · ${l.subtype}`) : (s.name || l.svc);
+    return `<tr><td>${esc(name)}${l.free ? ' <small>(free)</small>' : ''}</td><td class="n">${esc(l.qty)} ${esc(unitName)}</td><td class="n">${esc(unit)}</td><td class="n">${K(PR.line(s, l.qty, effGroup, l.customPrice))}</td></tr>`;
+  }).join('');
+  const cname = customer ? customer.name : 'Walk-in customer';
+  const phone = customer ? `${customer.prefix || '+254'} ${customer.phone || ''}` : '';
+  const strip = (v, re) => String(v || '').replace(re, '');
+  const payLines = [
+    shop && shop.mpesaTill ? `M-Pesa Paybill: <b>${esc(strip(shop.mpesaTill, /^.*?paybill\s*:?\s*/i))}</b>` : '',
+    shop && shop.bank ? `Send Money: <b>${esc(strip(shop.bank, /^.*?send money\s*:?\s*/i))}</b>` : '',
+  ].filter(Boolean).join(' &nbsp;·&nbsp; ');
+  const fname = `Invoice ${no} - ${String(cname).split(' ')[0]}`;
+  const logo = window.VAZI_LOGO_LETTERHEAD || window.VAZI_LOGO_LOCKUP;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(fname)}</title><style>
+@page{size:A4;margin:16mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:Arial,Helvetica,sans-serif;color:#1d1730;font-size:12.5px}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #5C2D91;padding-bottom:10px;margin-bottom:16px}.hd .logo{height:120px;width:auto;display:block}.hd h1{margin:0;color:#5C2D91}
+.hd .r{text-align:right}.ttl{font-size:26px;letter-spacing:.08em;color:#5C2D91;font-weight:800}.m{color:#5b5670;margin-top:3px}
+.two{display:flex;justify-content:space-between;gap:20px;margin-bottom:16px}.box span{display:block;font-size:10.5px;text-transform:uppercase;color:#5b5670;letter-spacing:.05em;margin-bottom:3px}.box b{font-size:15px}
+table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid #e6e2ef;text-align:left;vertical-align:top}th{background:#f3f0f8;font-size:10.5px;text-transform:uppercase}td.n,th.n{text-align:right;white-space:nowrap}small{color:#5b5670}
+.tot{margin-left:auto;width:300px;margin-top:10px}.tot div{display:flex;justify-content:space-between;padding:5px 8px}.tot .g{border-top:2px solid #1d1730;font-size:16px;font-weight:800;margin-top:4px;padding-top:8px}
+.pay{margin-top:22px;padding:10px 12px;background:#f3f0f8;border-radius:8px}.ft{margin-top:26px;font-size:10.5px;color:#5b5670;text-align:center}
+</style></head><body>
+<div class="hd"><div>${logo ? `<img class="logo" src="${logo}" alt="${esc(shop && shop.name)}">` : `<h1>${esc(shop && shop.name)}</h1>`}<div class="m">${esc(shop && shop.address)}</div><div class="m">${esc(shop && shop.kra)}</div></div>
+<div class="r"><div class="ttl">INVOICE</div><div class="m">No. <b>${no}</b></div><div class="m">Date: ${day(now)}</div><div class="m">Valid until: ${day(until)}</div></div></div>
+<div class="two"><div class="box"><span>Bill to</span><b>${esc(cname)}</b>${phone.trim() ? `<div class="m">${esc(phone)}</div>` : ''}</div></div>
+<table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Unit price</th><th class="n">Amount</th></tr></thead><tbody>${rows}</tbody></table>
+<div class="tot"><div><span>Subtotal</span><span>${K(subtotal)}</span></div>${discountPct > 0 ? `<div><span>Discount (${discountPct}%)</span><span>− ${K(discount)}</span></div>` : ''}<div class="g"><span>TOTAL</span><span>${K(total)}</span></div></div>
+${payLines ? `<div class="pay"><b>How to pay</b><br>${payLines}${settings.payToName ? ` &nbsp;·&nbsp; ${esc(settings.payToName)}` : ''}</div>` : ''}
+<p class="ft">${esc(shop && shop.name)}${settings.ownerPhone ? ' · ' + esc(settings.ownerPhone) : ''} · This invoice is valid for 14 days. Asante sana!</p>
+</body></html>`;
+  try { window.SAFI_STORE.audit && window.SAFI_STORE.audit('invoice.print', no, `${cname} · ${K(total)}`); } catch (e) {}
+  safiSavePdf(html, fname);
+}
+
 function NewOrderPreview({ items, subtotal, discount, discountPct, total, deposit, balance, method, txn, customer, effGroup, services, money }) {
   // Group by service
   const groups = [];
@@ -1731,7 +1785,7 @@ function hoRiderTotals(D, from, to) {
   return Object.values(t).filter(x => x.id);
 }
 
-// Hand-overs list (Pickup & Delivery, Rider notes): who took each order out, who assigned them,
+// Hand-overs list (Pickup & Delivery, Riders): who took each order out, who assigned them,
 // money riders collected, failed deliveries, and orders still waiting.
 function HandOversCard({ setView, setActiveOrderId }) {
   const D = useStore();
@@ -2124,11 +2178,20 @@ function BalancesDueButton({ money, setView, setActiveOrderId }) {
   const total = rows.reduce((s, r) => s + r.owed, 0);
   return (
     <>
-      <Button kind="ghost" icon="wallet" onClick={() => setOpen(true)}>Balances due{total > 0 ? ` · ${money(total)}` : ''}</Button>
+      {(() => { const cut = balAlertCutoff(D); const over = cut > 0 && total > cut; return (
+        <Button kind="ghost" icon="wallet" onClick={() => setOpen(true)} className={over ? 'safi-balflash' : ''} title={over ? `Balances due are over ${money(cut)} (Settings → Backlog alerts)` : undefined}>Balances due{total > 0 ? ` · ${money(total)}` : ''}</Button>); })()}
       <BalancesDueModal open={open} onClose={() => setOpen(false)} rows={rows} total={total} money={money} setView={setView} setActiveOrderId={setActiveOrderId} period={period} setPeriod={setPeriod}/>
     </>
   );
 }
+
+// The "Balances due" button flashes red once the total passes the cut-off set in
+// Settings → Backlog alerts (default 50,000; 0 switches it off).
+function balAlertCutoff(D) {
+  const v = D && D.settings && D.settings.balanceAlertCutoff;
+  return v === undefined || v === null || v === '' ? 50000 : Math.max(0, Number(v) || 0);
+}
+window.balAlertCutoff = balAlertCutoff;
 
 function balancesDue(D, period) {
   const by = new Map();

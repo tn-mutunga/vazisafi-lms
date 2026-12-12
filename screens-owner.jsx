@@ -263,6 +263,16 @@ function OwnerDashboard({ lang, money, setView, setActiveOrderId }) {
 
       <PeriodSummary money={money}/>
 
+      <div className="safi-grid safi-grid--2-1">
+        <MonthRevenue orders={D.orders} money={money}/>
+
+        <Card title={`Today: ${t('by_method', lang)}`}>
+          {byMethodWithPct.length > 0
+            ? <Donut data={byMethodWithPct}/>
+            : <p className="safi-cell-sub" style={{ padding: 20, textAlign: 'center' }}>No payments today yet.</p>}
+        </Card>
+      </div>
+
       <StageAverages/>
 
       {window.ServiceClientsToday && <window.ServiceClientsToday/>}
@@ -283,16 +293,6 @@ function OwnerDashboard({ lang, money, setView, setActiveOrderId }) {
           ))}
         </div>
       </Card>
-
-      <div className="safi-grid safi-grid--2-1">
-        <MonthRevenue orders={D.orders} money={money}/>
-
-        <Card title={`Today: ${t('by_method', lang)}`}>
-          {byMethodWithPct.length > 0
-            ? <Donut data={byMethodWithPct}/>
-            : <p className="safi-cell-sub" style={{ padding: 20, textAlign: 'center' }}>No payments today yet.</p>}
-        </Card>
-      </div>
 
       <div className="safi-grid safi-grid--1-1">
         <Card title={`Today: ${t('by_service', lang)}`}>

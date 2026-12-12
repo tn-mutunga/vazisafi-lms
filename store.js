@@ -57,7 +57,10 @@ window.SAFI_STORE = (() => {
     } catch (e) { return null; }
   }
 
-  let state = load() || clone(SAMPLE);
+  const loaded = load();
+  // v2.7.1: true when nothing was saved on this laptop (first run, or the data was lost).
+  window.__safiSeeded = !loaded;
+  let state = loaded || clone(SAMPLE);
 
   // Migration: make sure all expected top-level keys exist (in case of schema bumps)
   for (const k of ['services','customers','staff','orders','revenueTrend','revenueByService','revenueByMethod','payments','packages','discounts','inventory','issues','expenseCategories','expenses']) {
@@ -193,7 +196,12 @@ window.SAFI_STORE = (() => {
   }
   const listeners = new Set();
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); window.__safiStorageFull = 0; }
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state)); window.__safiStorageFull = 0;
+      // Mark this laptop as one with real data (once a session, and never while it is
+      // showing sample data after a loss, so the warning stays until the data is back).
+      if (!window.__safiSavedMarked && !window.__safiSeeded && window.lms && window.lms.savedFlag) { window.__safiSavedMarked = true; window.lms.savedFlag(true).catch(() => {}); }
+    }
     catch (e) {
       // Was silent before: the laptop kept working from memory and anything new was lost
       // on restart. Now it says so, loudly, every 5 minutes until fixed.

@@ -197,205 +197,98 @@ function JobCardSheet({ orderId, setView, shop, lang }) {
 }
 
 // ─── Settlement (Management) ──────────────────────────────────────────────
+// v2.7.1 — "Riders" (was Rider notes). Built from the hand-over record on each order
+// (who took it out, delivered or not) and the order's own balance, so a payment or a
+// delivery shows here at once. The old paper delivery notes only cleared when someone
+// pressed "Note returned", which nobody did, so every note stayed "not returned" at the
+// amount printed on it, even after the order was delivered and paid.
 function RiderCardsScreen({ setView, setActiveOrderId, money }) {
   const D = useStore();
   const [tab, setTab] = useStateDC('out');
-  const [settle, setSettle] = useStateDC(null);
-  const [amt, setAmt] = useStateDC('');
-  const [pm, setPm] = useStateDC('mpesa');
-  const [txn, setTxn] = useStateDC('');
-  const [note, setNote] = useStateDC('');
-
-  const cards = D.deliveryCards || [];
-  // A note is only rider exposure once a rider has it. Every other note is a counter
-  // collection — still part of the serial sequence, but nobody's money is out.
-  const out = cards.filter(c => c.rider && !c.returnedAt);
-  const shop = cards.filter(c => !c.rider && !c.returnedAt);
-  const back = cards.filter(c => c.returnedAt);
+  const month = SAFI_TIME.day().slice(0, 7);
   const staffName = (id) => D.staff.find(s => s.id === id)?.name || '—';
-  const custName = (id, orderId) => D.customers.find(c => c.id === id)?.name || orderId || 'No name';
+  const custName = (id) => D.customers.find(c => c.id === id)?.name || 'No name';
+  const bal = (o) => Math.max(0, Math.round((Number(o.total) || 0) - (Number(o.paid) || 0)));
+  const when = (v) => { v = String(v || ''); return v.length >= 16 ? `${v.slice(8, 10)}-${v.slice(5, 7)} ${v.slice(11, 16)}` : v || '—'; };
+
+  const riderOrders = (D.orders || []).filter(o => o.handover && o.handover.how === 'rider' && o.handover.by && !o.refunded && !o.rewashOf);
+  const isOut = (o) => !o.handover.deliveredAt && o.status !== 'collected';
+  const outList = riderOrders.filter(isOut).sort((a, b) => String(b.handover.at || '').localeCompare(String(a.handover.at || '')));
+  const unpaidList = riderOrders.filter(o => !isOut(o) && bal(o) > 0).sort((a, b) => String(b.handover.deliveredAt || '').localeCompare(String(a.handover.deliveredAt || '')));
 
   const byRider = useMemoDC(() => {
-    const riders = [...new Set(cards.map(c => c.rider).filter(Boolean))];
-    return riders.map(r => {
-      const mine = cards.filter(c => c.rider === r);
-      const mineOut = mine.filter(c => !c.returnedAt);
-      const mineBack = mine.filter(c => c.returnedAt);
-      const due = mineBack.reduce((n, c) => n + (c.amountDue || 0), 0);
-      const got = mineBack.reduce((n, c) => n + (c.receivedAmount || 0), 0);
+    const ids = [...new Set(riderOrders.map(o => o.handover.by))];
+    return ids.map(r => {
+      const mine = riderOrders.filter(o => o.handover.by === r);
+      const out = mine.filter(isOut);
+      const unpaid = mine.filter(o => !isOut(o) && bal(o) > 0);
       return {
         rider: r, name: staffName(r),
-        issued: mine.length, outstanding: mineOut.length,
-        outstandingValue: mineOut.reduce((n, c) => n + (c.amountDue || 0), 0),
-        due, got, short: due - got,
+        taken: mine.filter(o => String(o.handover.at || '').slice(0, 7) === month).length,
+        delivered: mine.filter(o => !isOut(o) && String(o.handover.deliveredAt || o.handover.at || '').slice(0, 7) === month).length,
+        out: out.length, outBal: out.reduce((n, o) => n + bal(o), 0),
+        unpaid: unpaid.length, unpaidBal: unpaid.reduce((n, o) => n + bal(o), 0),
       };
-    }).sort((a, b) => b.outstanding - a.outstanding);
-  }, [cards, D.staff]);
+    }).sort((a, b) => b.out - a.out || b.taken - a.taken);
+  }, [D.orders, D.staff]);
 
-  function openSettle(card) {
-    setSettle(card);
-    setAmt(String(card.amountDue || 0));
-    setPm('mpesa'); setTxn(''); setNote('');
-  }
-  const openSheet = (orderId) => { setActiveOrderId(orderId); setView('job-card'); };
+  const openOrder = (id) => { setActiveOrderId(id); setView('order-detail'); };
+  const monthName = new Date().toLocaleDateString('en-GB', { month: 'long' });
 
   return (
     <>
-      <Topbar
-        title="Rider notes"
-        subtitle="Every job sheet carries a numbered delivery note. Pay a rider only against the notes they bring back."
-      />
+      <Topbar title="Riders" subtitle="Orders taken out by each rider: still out, delivered, and what is still owed on them."/>
 
       <div className="safi-stat-row">
-        <StatCard label="Notes out with riders" value={out.length} icon="truck"/>
-        <StatCard label="Value out" value={money(out.reduce((n, c) => n + (c.amountDue || 0), 0))} icon="wallet"/>
-        <StatCard label="Returned short" value={back.filter(c => (c.receivedAmount || 0) < (c.amountDue || 0)).length} icon="alert"/>
-        <StatCard label="Next note number" value={window.SAFI_STORE.nextCardSerial()} icon="tag"/>
+        <StatCard label="Orders out with riders" value={outList.length} icon="truck"/>
+        <StatCard label="Balance on orders out" value={money(outList.reduce((n, o) => n + bal(o), 0))} icon="wallet"/>
+        <StatCard label="Delivered, still unpaid" value={unpaidList.length} icon="alert"/>
+        <StatCard label="Unpaid on delivered orders" value={money(unpaidList.reduce((n, o) => n + bal(o), 0))} icon="wallet"/>
       </div>
 
       {window.HandOversCard ? <window.HandOversCard setView={setView} setActiveOrderId={setActiveOrderId}/> : null}
 
-      <Card title="Rider settlement position" pad={false}>
+      <Card title="Rider position" action={<span className="safi-hint">Taken out and delivered: {monthName}. Still out and unpaid: any date.</span>} pad={false}>
         <Table
           cols={[
             { label: 'Rider', render: r => <b>{r.name}</b> },
-            { label: 'Notes issued', render: r => r.issued },
-            { label: 'Not returned', render: r => r.outstanding
-              ? <span className="safi-neg"><b>{r.outstanding}</b></span> : '—' },
-            { label: 'Value still out', render: r => <span className="safi-mono">{money(r.outstandingValue)}</span> },
-            { label: 'Collected on returned notes', render: r => <span className="safi-mono">{money(r.got)}</span> },
-            { label: 'Short', render: r => r.short > 0
-              ? <span className="safi-mono safi-neg">{money(r.short)}</span>
+            { label: 'Orders taken out', render: r => r.taken },
+            { label: 'Delivered', render: r => r.delivered },
+            { label: 'Still out', render: r => r.out ? <span className="safi-neg"><b>{r.out}</b></span> : '—' },
+            { label: 'Balance on orders out', render: r => <span className="safi-mono">{money(r.outBal)}</span> },
+            { label: 'Delivered, unpaid', render: r => r.unpaidBal > 0
+              ? <span className="safi-mono safi-neg">{money(r.unpaidBal)} · {r.unpaid}</span>
               : <span className="safi-mono">{money(0)}</span> },
-            { label: 'Clear to pay?', render: r => r.outstanding === 0 && r.short <= 0
+            { label: 'All settled?', render: r => r.out === 0 && r.unpaidBal === 0
               ? <span className="safi-pill safi-pill--green">Yes</span>
-              : <span className="safi-pill safi-pill--red">Hold</span> },
+              : <span className="safi-pill safi-pill--red">Not yet</span> },
           ]}
           rows={byRider}
-          empty="No notes issued to a rider yet."
+          empty="No orders sent with a rider yet."
         />
       </Card>
 
       <div className="safi-tabs">
-        {[['out', `Out with riders (${out.length})`], ['shop', `Counter collection (${shop.length})`], ['back', `Returned (${back.length})`]].map(([k, l]) => (
+        {[['out', `Out with riders (${outList.length})`], ['unpaid', `Delivered, unpaid (${unpaidList.length})`]].map(([k, l]) => (
           <button key={k} className={tab === k ? 'is-on' : ''} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
 
-      {tab === 'out' && (
-        <Card title="Notes out" pad={false}>
-          <Table
-            cols={[
-              { label: 'Note no.', render: r => <b className="safi-mono">{serialNo(r.serial)}</b> },
-              { label: 'Order', render: r => <span className="safi-mono">{r.order || '—'}</span> },
-              { label: 'Customer', render: r => custName(r.customer) },
-              { label: 'Rider', render: r => staffName(r.rider) },
-              { label: 'Issued', render: r => r.issuedAtLabel },
-              { label: 'To collect', render: r => <span className="safi-mono">{money(r.amountDue)}</span> },
-              { label: '', render: r => (
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button className="safi-rowlink" onClick={() => openSheet(r.order)}>Reprint</button>
-                  <button className="safi-rowlink" onClick={() => openSettle(r)}>Note returned</button>
-                </div>
-              )},
-            ]}
-            rows={out}
-            empty="No notes are out with riders."
-          />
-        </Card>
-      )}
-
-      {tab === 'shop' && (
-        <Card title="Notes issued for counter collection"
-          action={<span className="safi-hint">No rider assigned — no money out. Listed so the serial sequence stays complete.</span>}
-          pad={false}>
-          <Table
-            cols={[
-              { label: 'Note no.', render: r => <b className="safi-mono">{serialNo(r.serial)}</b> },
-              { label: 'Order', render: r => <span className="safi-mono">{r.order || '—'}</span> },
-              { label: 'Customer', render: r => custName(r.customer) },
-              { label: 'Issued', render: r => r.issuedAtLabel },
-              { label: 'Balance on order', render: r => <span className="safi-mono">{money(r.amountDue)}</span> },
-              { label: '', render: r => (
-                <button className="safi-rowlink" onClick={() => openSheet(r.order)}>Reprint</button>
-              )},
-            ]}
-            rows={shop}
-            empty="None."
-          />
-        </Card>
-      )}
-
-      {tab === 'back' && (
-        <Card title="Returned notes" pad={false}>
-          <Table
-            cols={[
-              { label: 'Note no.', render: r => <b className="safi-mono">{serialNo(r.serial)}</b> },
-              { label: 'Order', render: r => <span className="safi-mono">{r.order || '—'}</span> },
-              { label: 'Rider', render: r => staffName(r.rider) },
-              { label: 'Returned', render: r => r.returnedAtLabel },
-              { label: 'Due', render: r => <span className="safi-mono">{money(r.amountDue)}</span> },
-              { label: 'Received', render: r => <span className="safi-mono">{money(r.receivedAmount)}</span> },
-              { label: 'Method', render: r => r.receivedMethod ? <MethodBadge method={r.receivedMethod}/> : '—' },
-              { label: 'Code', render: r => <span className="safi-mono">{r.receivedTxn || '—'}</span> },
-              { label: 'Difference', render: r => {
-                const diff = (r.receivedAmount || 0) - (r.amountDue || 0);
-                return diff === 0 ? <span className="safi-mono">—</span>
-                  : <span className={`safi-mono ${diff < 0 ? 'safi-neg' : 'safi-pos'}`}>{diff > 0 ? '+' : ''}{money(diff)}</span>;
-              }},
-            ]}
-            rows={back}
-            empty="No notes have come back yet."
-          />
-        </Card>
-      )}
-
-      <Modal open={!!settle} onClose={() => setSettle(null)} width={420}
-        title={settle ? `Note ${serialNo(settle.serial)} returned` : ''}
-        footer={<>
-          <Button kind="ghost" onClick={() => setSettle(null)}>Cancel</Button>
-          <Button kind="primary" icon="check" onClick={() => {
-            window.SAFI_STORE.returnDeliveryCard(settle.id, {
-              receivedAmount: Number(amt) || 0, receivedMethod: pm, receivedTxn: txn, note,
-            });
-            toast(`Note ${serialNo(settle.serial)} logged as returned`, 'success');
-            setSettle(null);
-          }}>Log return</Button>
-        </>}>
-        {settle && (
-          <div className="safi-form">
-            <div className="safi-mini-cust__row"><span>Order</span><b className="safi-mono">{settle.order || '—'}</b></div>
-            <div className="safi-mini-cust__row"><span>Customer</span><b>{custName(settle.customer)}</b></div>
-            <div className="safi-mini-cust__row"><span>Amount on the note</span><b className="safi-mono">{money(settle.amountDue)}</b></div>
-            <label>Amount actually received
-              <input className="safi-input safi-mono" inputMode="numeric" value={amt} autoFocus
-                onChange={e => setAmt(e.target.value.replace(/[^\d]/g, ''))}/>
-            </label>
-            <label>How it was paid
-              <select className="safi-input" value={pm} onChange={e => setPm(e.target.value)}>
-                <option value="mpesa">M-Pesa</option>
-                <option value="bank">Bank</option>
-              </select>
-            </label>
-            {pm !== 'cash' && (
-              <label>Confirmation code as written on the note
-                <input className="safi-input safi-mono" value={txn} onChange={e => setTxn(e.target.value.toUpperCase())}
-                  placeholder="e.g. SGH7X2K9QP"/>
-              </label>
-            )}
-            <label>Note (optional)
-              <input className="safi-input" value={note} onChange={e => setNote(e.target.value)}
-                placeholder="Anything the rider explained"/>
-            </label>
-            {Number(amt) !== settle.amountDue && (
-              <p className="safi-hint safi-neg">
-                Differs from the {money(settle.amountDue)} on the note by {money(Math.abs(Number(amt) - settle.amountDue))}.
-                The difference is logged against the rider.
-              </p>
-            )}
-          </div>
-        )}
-      </Modal>
+      <Card title={tab === 'out' ? 'Orders out with riders' : 'Delivered, still unpaid'} pad={false}>
+        <Table
+          cols={[
+            { label: 'Order', render: o => <b className="safi-mono">{orderNo(o.id)}</b> },
+            { label: 'Customer', render: o => custName(o.customer) },
+            { label: 'Rider', render: o => staffName(o.handover.by) },
+            { label: tab === 'out' ? 'Sent out' : 'Delivered', render: o => when(tab === 'out' ? o.handover.at : o.handover.deliveredAt) },
+            { label: 'Total', render: o => <span className="safi-mono">{money(o.total)}</span> },
+            { label: 'Balance', render: o => bal(o) > 0 ? <span className="safi-mono safi-neg">{money(bal(o))}</span> : <span className="safi-pill safi-pill--green">Paid</span> },
+            { label: '', render: o => <button className="safi-rowlink" onClick={() => openOrder(o.id)}>Open</button> },
+          ]}
+          rows={tab === 'out' ? outList : unpaidList}
+          empty={tab === 'out' ? 'No orders are out with riders.' : 'Every delivered order is paid.'}
+        />
+      </Card>
     </>
   );
 }

@@ -229,7 +229,7 @@ function ActivityCounts() {
       <Modal open={noRcOpen} onClose={() => setNoRcOpen(false)} title={`Orders with no receipt printed · ${shown.length}`} width={900}
         footer={<Button kind="ghost" onClick={() => setNoRcOpen(false)}>Close</Button>}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
-          <span className="safi-cell-sub">Receipts printed on any laptop count. Newest first.</span>
+          <span/>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <div className="safi-seg">{[[lastMonth, ['Jan','Feb','Mar','Apr','May','June','July','Aug','Sept','Oct','Nov','Dec'][Number(lastMonth.slice(5, 7)) - 1]], [month, ['Jan','Feb','Mar','Apr','May','June','July','Aug','Sept','Oct','Nov','Dec'][Number(month.slice(5, 7)) - 1]]].map(([k, l]) => <button key={k} className={`safi-seg__btn ${noRcScope === k ? 'is-active' : ''}`} onClick={() => setNoRcScope(k)}>{l}</button>)}</div>
             <input type="month" className="safi-input" style={{ width: 'auto' }} min="2026-01" max={month} value={noRcScope} onChange={e => e.target.value && setNoRcScope(e.target.value)} title="Pick any month from 2026"/>

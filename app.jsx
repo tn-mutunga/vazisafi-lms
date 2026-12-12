@@ -320,6 +320,7 @@ function App() {
   // signed in AFTER today's 06:00 is left alone, so a laptop opening late (before its
   // first cloud pull) can never wipe the attendant the shop set this morning.
   useAppEffect(() => {
+    let resetBusy = false;
     const tick = () => {
       const now = new Date();
       if (now.getHours() < 6) return;
@@ -329,9 +330,35 @@ function App() {
       const log = st.dutyLog || [];
       const last = log[log.length - 1];
       const dutySetToday = last && String(last.at || '') >= cutoff;
-      if (st.dutyResetDay !== today && !dutySetToday && (st.currentStaffId || '')) {
-        window.SAFI_STORE.setSetting('dutyResetDay', today);
-        window.SAFI_STORE.setCurrentStaff('');
+      if (st.dutyResetDay !== today && !dutySetToday && (st.currentStaffId || '') && !resetBusy) {
+        // v2.7.1: ask the cloud first. A laptop waking up late (lid closed overnight) still
+        // has yesterday's attendant and has not pulled this morning's sign-in yet; clearing
+        // then wiped the attendant the shop signed in (12 Dec, 10:17). If anyone signed in
+        // after 06:00 on another laptop, take that instead. Can't reach the cloud: wait.
+        resetBusy = true;
+        (async () => {
+          try {
+            const c = window.SAFI_CLOUD && window.SAFI_CLOUD.getSettings
+              ? await window.SAFI_CLOUD.getSettings(['currentStaffId', 'dutyLog', 'dutyResetDay']) : null;
+            if (c) {
+              const clog = Array.isArray(c.dutyLog && c.dutyLog.value) ? c.dutyLog.value : [];
+              const clast = clog.reduce((a, e) => (!a || String(e.at || '') > String(a.at || '') ? e : a), null);
+              const cid = String((c.currentStaffId && c.currentStaffId.value) || '');
+              if (clast && String(clast.at || '') >= cutoff) {
+                if (cid) window.SAFI_STORE.applyRemoteStaff(cid);
+                window.SAFI_STORE.setSetting('dutyResetDay', today);
+                return;
+              }
+            }
+            const now2 = (window.SAFI_STORE.get().settings || {});
+            const log2 = now2.dutyLog || [];
+            const last2 = log2[log2.length - 1];
+            if (now2.dutyResetDay === today || (last2 && String(last2.at || '') >= cutoff)) return;
+            window.SAFI_STORE.setSetting('dutyResetDay', today);
+            window.SAFI_STORE.setCurrentStaff('');
+          } catch (e) { /* cloud not reachable: try again next minute */ }
+          finally { resetBusy = false; }
+        })();
       }
       try {
         const ses = window.safiSession && window.safiSession();
@@ -451,7 +478,7 @@ function App() {
     <div className="safi-app" data-screen-label={`${role}/${view}`}>
       <Sidebar role={role} setRole={safeSetRole} view={view} setView={(v) => { window.__safiFromDeck = false; setView(v); }} lang={lang} shop={shop} direction={t.direction} setDirection={(d) => setTweak('direction', d)}/>
       <LockScreen onUnlock={(acc) => { if (acc.kind === 'management') { setRole('owner'); setView('dashboard'); } else { if (acc.staffId) window.SAFI_STORE.setCurrentStaff(acc.staffId); setRole('frontdesk'); setView('dashboard'); } }}/>
-      <main className="safi-main"><UpdateBar/>{window.DispatchReminders && <window.DispatchReminders setView={setView}/>}{view !== 'dashboard' && !['order-detail', 'receipt', 'jobcard'].includes(view) && (
+      <main className="safi-main"><SafetyBar/><UpdateBar/>{window.DispatchReminders && <window.DispatchReminders setView={setView}/>}{view !== 'dashboard' && !['order-detail', 'receipt', 'jobcard'].includes(view) && (
         <button className="safi-backbar" onClick={() => { const deck = window.__safiFromDeck; window.__safiFromDeck = false; window.__safiPreset = null; if (deck) { window.__safiScrollTo = 'reminders'; setView('dashboard'); return; } goBack(); try { const m = document.querySelector('.safi-main'); if (m) m.scrollTop = 0; } catch (e) {} }}><Icon name="arrow-l" size={16}/> Back</button>
       )}{screen}</main>
       <ToastHost/>

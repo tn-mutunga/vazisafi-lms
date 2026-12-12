@@ -13,6 +13,7 @@ async function at100(job) {
 contextBridge.exposeInMainWorld('lms', {
   isDesktop: true,
   info: () => ipcRenderer.invoke('lms:info'),
+  savedFlag: (set) => ipcRenderer.invoke('lms:savedFlag', !!set),
   printers: () => ipcRenderer.invoke('lms:printers'),
   printReceipt: (html) => ipcRenderer.invoke('lms:printReceipt', html),
   printPage: (opts) => at100(() => ipcRenderer.invoke('lms:printPage', opts)),

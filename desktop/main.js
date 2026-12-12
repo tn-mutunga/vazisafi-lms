@@ -339,6 +339,15 @@ ipcMain.handle('lms:sendMail', async (_e, msg) => {
     return { ok: true };
   } catch (e) { return { ok: false, reason: e.message }; }
 });
+// A marker that this laptop has saved real data before, so an empty store on start-up is
+// reported as "data missing" instead of quietly showing sample data.
+const SAVED_FLAG = () => path.join(app.getPath('userData'), 'has-saved-data');
+ipcMain.handle('lms:savedFlag', (_e, set) => {
+  try {
+    if (set) { if (!fs.existsSync(SAVED_FLAG())) fs.writeFileSync(SAVED_FLAG(), new Date().toISOString()); return true; }
+    return fs.existsSync(SAVED_FLAG());
+  } catch (e) { return false; }
+});
 ipcMain.handle('lms:info', () => ({
   version: app.getVersion(),
   electron: process.versions.electron,

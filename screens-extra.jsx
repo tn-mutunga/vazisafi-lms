@@ -176,6 +176,31 @@ function PeriodSummary({ money }) {
 }
 
 // ─── Settings (Management) ────────────────────────────────────────────────
+// Balances due cut-off dial (v2.7.1): turn the dial or type the amount; the dashboard's
+// "Balances due" button flashes red once the total is over it. 0 = off.
+function BalanceDial({ D }) {
+  const saved = window.balAlertCutoff ? window.balAlertCutoff(D) : 50000;
+  const [v, setV] = React.useState(saved);
+  React.useEffect(() => { setV(saved); }, [saved]);
+  const MAX = 500000;
+  const save = (n) => { const x = Math.max(0, Math.round(Number(n) || 0)); setV(x); if (x !== saved) { window.SAFI_STORE.setSetting('balanceAlertCutoff', x); toast(x ? `Balances due flashes red over KES ${x.toLocaleString()}` : 'Balances due flashing switched off'); } };
+  const pct = Math.min(1, v / MAX), ang = -135 + pct * 270;
+  return (
+    <div className="safi-baldial">
+      <div className="safi-baldial__knob" style={{ '--a': ang + 'deg', '--p': (pct * 75) + '%' }}><i/></div>
+      <div className="safi-baldial__body">
+        <b>Balances due: flash red when over</b>
+        <div className="safi-baldial__row">
+          <span className="safi-mono">KES</span>
+          <input type="number" min="0" step="5000" className="safi-input safi-mono" value={v} onChange={e => setV(e.target.value)} onBlur={e => save(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); }}/>
+        </div>
+        <input type="range" min="0" max={MAX} step="5000" value={Math.min(v, MAX)} onChange={e => setV(Number(e.target.value))} onMouseUp={e => save(e.target.value)} onTouchEnd={e => save(e.target.value)} onKeyUp={e => save(e.target.value)}/>
+        <span className="safi-cell-sub">{v > 0 ? `The "Balances due" button flashes red once this month's total passes KES ${Number(v).toLocaleString()}.` : 'Off (0).'}</span>
+      </div>
+    </div>
+  );
+}
+
 function SettingsScreen({ lang, shop, setShop }) {
   // Saves to this laptop AND to the synced settings, so every laptop gets it.
   const setT = (k, v) => { window.__safiSetTweak && window.__safiSetTweak(k, v); window.SAFI_STORE.setSetting(k, v); };
@@ -244,6 +269,7 @@ function SettingsScreen({ lang, shop, setShop }) {
 
       <Card title="Backlog alerts" action={<span className="safi-cell-sub">Front Desk shows a banner and chimes when a list passes its limit</span>}>
         <div className="safi-form" style={{ maxWidth: 420 }}>
+          <BalanceDial D={D}/>
           <label className="safi-toggle"><input type="checkbox" defaultChecked={!(D.settings && D.settings.backlogAlertOn === false)} onChange={e => window.SAFI_STORE.setSetting('backlogAlertOn', e.target.checked)}/><span/><b>Show the "Action required" banner on Front Desk</b></label>
           <div className="safi-form__row">
             <label>Overdue orders above<input type="number" min="1" className="safi-input safi-mono" defaultValue={(D.settings && D.settings.overdueAlert) || 20} onBlur={e => window.SAFI_STORE.setSetting('overdueAlert', Math.max(1, parseInt(e.target.value, 10) || 20))}/></label>

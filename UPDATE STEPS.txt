@@ -1,14 +1,40 @@
-VAZI SAFI LMS v2.7.0  (complete: everything since 2.6.8; replaces the 2.7.1 that GitHub never finished building)
+VAZI SAFI LMS v2.7.1
 
 PUBLISH: one Terminal block publishes, waits for GitHub to build, then updates THIS Mac safely
 (data backed up first). Other laptops: Check for updates, with the badge on Synced.
 Never choose "This laptop is correct" on a laptop that has been reset or reinstalled.
 
 COPY: paste everything in this folder into Documents/Vazi Safi/Laundry Management System
-and choose Replace (desktop and supabase folders here are complete, so replacing is safe).
-SQL: run supabase/RUN_FOR_2.7.1.sql once (skip if already run) (Supabase → SQL Editor → paste all → Run). It lets Management
-  deletes stick on every laptop and removes the 4 Karibu15 test sign-ups. No other SQL needed
-  (Karibu15 was set up by RUN_FOR_2.6.7.sql on 4 Dec).
+and choose Replace. SQL: none needed for 2.7.1.
+
+NEW IN 2.7.1
+- Balances due: the whole button flashes red once the total passes your cut-off.
+  Management → Settings → Backlog alerts → the dial: type the amount or slide it (default 50,000;
+  0 switches it off). Uses the total shown on the button (this month). Saved to the cloud, so
+  every laptop follows it.
+- Red warning bar at the top of every screen when this laptop can't be trusted to keep work:
+  · The laptop opened WITHOUT its saved data (sample data showing) on a laptop that had real data
+    before: sign in to the cloud and choose "The cloud is correct". Goes away after the first sync.
+  · The last change could not be saved.
+  · Not connected to the cloud (signed out): the laptop is not sending or receiving orders.
+- New Order: "Download invoice" button (next to Save & print receipt, and at the top). Makes an A4
+  invoice of what is on the screen (customer, items, discount, total, how to pay), valid 14 days,
+  numbered by date and time (e.g. INV-261212-1430), saved as a PDF in Downloads. No order is
+  created; save the order as usual once the client agrees.
+- "Rider notes" is now "Riders", worked out from the hand-overs instead of paper delivery notes.
+  The old table only cleared a note when someone pressed "Note returned", so every note showed
+  "not returned" at the amount printed on it, even after delivery and payment (e.g. Caleb 31,
+  KES 47,404). Now per rider: orders taken out and delivered this month, still out (any date),
+  balance on orders still out, delivered but unpaid, and "All settled?". A payment or a delivery
+  shows straight away. Below: "Out with riders" and "Delivered, unpaid" lists (tap Open).
+- Management dashboard: "Daily revenue" and "Today: By payment method" moved up, just before
+  "Average time per stage".
+- "Orders with no receipt printed" window: the line "Receipts printed on any laptop count. Newest
+  first." is removed.
+- FIX: the attendant on duty no longer disappears in the morning. At 06:00 each laptop clears
+  the attendant so the next one signs in fresh; a laptop opening or waking up late (lid closed
+  overnight) did this before it had fetched the morning sign-in, and wiped it on every laptop
+  (12 Dec, 10:17). It now asks the cloud first: if anyone signed in after 06:00, it keeps them.
 
 NEW IN 2.7.0
 - New Order: removed the note "Payment is captured later via Collect balance…".

@@ -338,4 +338,39 @@ function CloudScreen() {
   );
 }
 
-Object.assign(window, { CloudScreen, CloudCard, UpdatesCard, UpdateBar });
+
+// v2.7.1 — red bar across the top of every screen when this laptop can't be trusted to keep
+// its work: saving failing, data missing at start-up, or signed out of the
+// cloud. (10–12 Dec: a full Mac disk wiped the saved data and the cloud sign-in silently.)
+function SafetyBar() {
+  const [flag, setFlag] = React.useState(false);
+  const [st, setSt] = React.useState(() => (window.SAFI_CLOUD ? window.SAFI_CLOUD.status() : null));
+  const [, bump] = React.useState(0);
+  const started = React.useRef(Date.now());
+  React.useEffect(() => {
+    const L = window.lms;
+    const check = () => bump(x => x + 1);
+    check();
+    if (L && L.savedFlag) L.savedFlag(false).then(v => setFlag(!!v)).catch(() => {});
+    const t = setInterval(check, 5 * 60e3);
+    const un = window.SAFI_CLOUD ? window.SAFI_CLOUD.subscribe(setSt) : null;
+    return () => { clearInterval(t); un && un(); };
+  }, []);
+  const synced = !!(st && st.lastSync && new Date(st.lastSync).getTime() > started.current);
+  if (synced && window.__safiSeeded) window.__safiSeeded = false;   // data is back from the cloud
+  const msgs = [];
+  if (window.__safiSeeded && flag && !synced)
+    msgs.push(['This laptop opened WITHOUT its saved data (the list you see is sample data). Do not take orders here yet: Management → Cloud & Updates → sign in, then choose "The cloud is correct".', 'bad']);
+  if (window.__safiStorageFull)
+    msgs.push(['This laptop could not save the last change. Do NOT close the app; tell Management now.', 'bad']);
+  if (st && st.configured && st.liveSync && !st.signedIn)
+    msgs.push(['Not connected to the cloud: this laptop is not sending or receiving orders. Management → Cloud & Updates → Sign in.', 'bad']);
+  if (!msgs.length) return null;
+  return (
+    <div className="safi-safetybar">
+      {msgs.map(([m, tone], i) => <div key={i} className={`safi-safetybar__row is-${tone}`}><b>⚠</b><span>{m}</span></div>)}
+    </div>
+  );
+}
+
+Object.assign(window, { CloudScreen, CloudCard, UpdatesCard, UpdateBar, SafetyBar });
