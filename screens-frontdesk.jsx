@@ -69,7 +69,10 @@ function FrontDeskDashboard({ setView, setActiveOrderId, lang, money }) {
         <StatCard label={t('revenue_today', lang)} value={money(revenueToday)} icon="wallet" deltaKind="none" delta={<><span className={ordDiff < 0 ? 'safi-delta-dn' : 'safi-delta-up'}>{ordDiff < 0 ? '↓' : '↑'} {ordDiff > 0 ? '+' : ordDiff < 0 ? '−' : '±'}{Math.abs(ordDiff)} orders</span>{' · '}<span className={revDiff < 0 ? 'safi-delta-dn' : 'safi-delta-up'}>{revDiff < 0 ? '↓' : '↑'} {revDiff > 0 ? '+' : revDiff < 0 ? '−' : '±'}{money(Math.abs(revDiff))}</span><span className="safi-cell-sub"> vs yesterday</span></>}
           sparkline={<div className="safi-streams">{streams.map(x => <span key={x.k} className={`safi-streams__i safi-streams__i--${x.k}`}><i/><span className="safi-streams__l" title={x.l}>{x.l}</span> <b className="safi-mono">{money(x.v)}</b></span>)}</div>}/>
         <StatCard label={t('pending_collection', lang)} value={pending} icon="package" delta={`${money(pendingBalance)} to collect · ${D.orders.filter(o => o.status === 'ready').length} orders ready now`}/>
-        <StatCard label="Intake → Washing → Drying → Ready → Collected" value={<span className="safi-stagecount"><span className="is-i">I-{todayOrders.filter(o => o.status === 'intake').length}</span> → <span className="is-w">W-{todayOrders.filter(o => o.status === 'washing').length}</span> → {todayOrders.some(o => o.status === 'holding') && <><span className="is-h">H-{todayOrders.filter(o => o.status === 'holding').length}</span> → </>}<span className="is-d">D-{todayOrders.filter(o => o.status === 'drying').length}</span> → {todayOrders.some(o => o.status === 'finalhold') && <><span className="is-fh">FH-{todayOrders.filter(o => o.status === 'finalhold').length}</span> → </>}<span className="is-r">R-{todayOrders.filter(o => o.status === 'ready').length}</span> → <span className="is-c">C-{todayOrders.filter(o => o.status === 'collected').length}</span></span>} icon="wash" delta="Orders taken in today, by stage"/>
+        <StatCard label="Intake → Washing → Drying → Ready → Collected" value={(() => { const n = (st) => todayOrders.filter(o => o.status === st).length;
+          const parts = [['i', 'I', 'intake'], ['w', 'W', 'washing'], ...(todayOrders.some(o => o.status === 'holding') ? [['h', 'H', 'holding']] : []), ['d', 'D', 'drying'], ...(todayOrders.some(o => o.status === 'finalhold') ? [['fh', 'FH', 'finalhold']] : []), ['r', 'R', 'ready'], ['c', 'C', 'collected']];
+          // Each stage keeps its arrow, so a narrow window wraps between stages onto a second row.
+          return <span className="safi-stagecount">{parts.map(([c, l, st], i) => <React.Fragment key={c}>{i ? ' ' : null}<span className={`safi-stg is-${c}`}>{i ? <i>→</i> : null}{l}-{n(st)}</span></React.Fragment>)}</span>; })()} icon="wash" delta="Orders taken in today, by stage"/>
       </div>
 
 
@@ -1795,7 +1798,8 @@ function HandOversCard({ setView, setActiveOrderId }) {
   const [per, setPer] = useStateFD(ui0 ? ui0.per : 'month'); // default: this month
   const [cf, setCf] = useStateFD(ui0 ? ui0.cf : '');
   const [ct, setCt] = useStateFD(ui0 ? ui0.ct : '');
-  useEffectFD(() => { window.__safiHoUI = { day: SAFI_TIME.day(), who, per, cf, ct }; }, [who, per, cf, ct]);
+  const [pay, setPay] = useStateFD(ui0 && ['paid', 'unpaid'].includes(ui0.pay) ? ui0.pay : 'any'); // v2.7.2: Paid / Unpaid
+  useEffectFD(() => { window.__safiHoUI = { day: SAFI_TIME.day(), who, per, cf, ct, pay }; }, [who, per, cf, ct, pay]);
   const name = (id) => (D.staff.find(s => s.id === id) || {}).name || '—';
   const P = hoPeriod(per, cf, ct);
   const inP = (v) => { const d = String(v || '').slice(0, 10); return d >= P.from && d <= P.to; };
@@ -1810,11 +1814,15 @@ function HandOversCard({ setView, setActiveOrderId }) {
   const riderOrders = (rid) => D.orders.filter(o => { const h = o.handover; if (!h) return false;
     return (h.how === 'rider' && h.by === rid && inP(h.deliveredAt || h.at)) || (h.attempts || []).some(a => a.rider === rid && inP(a.backAt)); });
   const isRider = who !== 'all' && who !== 'pending' && who !== 'waiting' && who !== 'shop';
-  const shown = (who === 'pending' ? pendingAll : who === 'waiting' ? waiting : isRider ? riderOrders(who)
+  const base = (who === 'pending' ? pendingAll : who === 'waiting' ? waiting : isRider ? riderOrders(who)
     : [...(who === 'all' ? waiting : []), ...rows.filter(o => who === 'all' || o.handover.how === 'shop')]).sort(byDate);
+  const owes = (o) => Math.round((Number(o.total) || 0) - (Number(o.paid) || 0)) > 0;
+  const payTest = { any: () => true, paid: o => !owes(o), unpaid: owes };
+  const shown = base.filter(payTest[pay] || payTest.any);
   const totals = hoRiderTotals(D, P.from, P.to);
   const cust = (o) => (D.customers.find(c => c.id === o.customer) || {}).name || '';
-  const whoLabel = who === 'pending' ? 'Not delivered yet (all dates)' : who === 'all' ? 'All' : who === 'waiting' ? 'Waiting' : who === 'shop' ? 'At shop' : name(who);
+  const whoLabel = (who === 'pending' ? 'Not delivered yet (all dates)' : who === 'all' ? 'All' : who === 'waiting' ? 'Waiting' : who === 'shop' ? 'At shop' : name(who))
+    + (pay === 'any' ? '' : ' · ' + { paid: 'Paid', unpaid: 'Unpaid' }[pay]);
   return (
     <Card title="Hand-overs · who took each order out" pad={false}
       action={<div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><div className="safi-seg safi-ho__seg">{[[1, 'Today'], ['yday', 'Yesterday'], [7, '7 days'], [30, '30 days'], ['month', hoPeriod('month').label], ['last', hoPeriod('last').label], ['custom', 'Custom']].map(([d, l]) => <button key={d} className={`safi-seg__btn ${per === d ? 'is-active' : ''}`} onClick={() => { setPer(d); if (d === 'custom' && !cf) { setCf(SAFI_TIME.day().slice(0, 7) + '-01'); setCt(SAFI_TIME.day()); } }}>{l}</button>)}</div>
@@ -1829,6 +1837,9 @@ function HandOversCard({ setView, setActiveOrderId }) {
       <div className="safi-ho__filt">
         {[['all', `All (${rows.length + waiting.length})`], ...(waiting.length ? [['waiting', `⚑ Waiting (${waiting.length})`]] : []), ...[...new Set([...riders, ...totals.map(t => t.id)])].map(r => [r, `${name(r).split(' ')[0]} (${riderOrders(r).length})`]), ['shop', `At shop (${rows.filter(o => o.handover.how === 'shop').length})`]].map(([k, l]) => (
           <button key={k} className={`safi-chip ${who === k ? 'is-active' : ''}`} onClick={() => setWho(k)}>{l}</button>))}
+        <span style={{ flex: 1 }}/>
+        <div className="safi-seg">{[['paid', `Paid (${base.filter(payTest.paid).length})`], ['unpaid', `Unpaid (${base.filter(owes).length})`]].map(([k, l]) => (
+          <button key={k} className={`safi-seg__btn ${pay === k ? 'is-active' : ''}`} onClick={() => setPay(pay === k ? 'any' : k)} title={pay === k ? 'Tap again to show all' : undefined}>{l}</button>))}</div>
       </div>
       <Table
         cols={[
@@ -2634,7 +2645,7 @@ function OverdueCard({ D, setView, setActiveOrderId, money }) {
   const [per, setPer] = useStateFD('this');
   const [pFrom, setPFrom] = useStateFD(SAFI_TIME.day().slice(0, 8) + '01');
   const [pTo, setPTo] = useStateFD(SAFI_TIME.day());
-  const range = (() => { const d = new Date(); if (per === 'last') { const x = new Date(d.getFullYear(), d.getMonth() - 1, 1); const k = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; return [k + '-01', k + '-' + String(new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate()).padStart(2, '0')]; } if (per === 'custom') return [pFrom, pTo]; return [SAFI_TIME.day().slice(0, 8) + '01', SAFI_TIME.day()]; })();
+  const range = (() => { const d = new Date(); if ([1, 'yday', 7, 30].includes(per)) { const P = hoPeriod(per); return [P.from, P.to]; } if (per === 'last') { const x = new Date(d.getFullYear(), d.getMonth() - 1, 1); const k = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; return [k + '-01', k + '-' + String(new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate()).padStart(2, '0')]; } if (per === 'custom') return [pFrom, pTo]; return [SAFI_TIME.day().slice(0, 8) + '01', SAFI_TIME.day()]; })();
   const open = D.orders.filter(o => o.status !== 'collected' && String(o.in || '').slice(0, 10) >= range[0] && String(o.in || '').slice(0, 10) <= range[1]);
   // Newest first by default so yesterday's late orders are visible straight away; Oldest puts the worst at the top.
   const dir = newest ? -1 : 1;
@@ -2656,22 +2667,15 @@ function OverdueCard({ D, setView, setActiveOrderId, money }) {
     const rows = list.map(o => { const d = days(o); return `<tr style="background:${tone(d)}"><td>${orderNo(o.id)}</td><td>${cname(o)}</td><td>${String(o.in).slice(0, 10)}</td><td><b>${d === 0 ? (tab === 'overdue' ? 'today' : 'new') : d + ' days'}</b></td><td>${o.status}</td><td style="text-align:right">${fmt(due(o))}</td></tr>`; }).join('');
     const legend = tab === 'overdue' ? '<span style="background:#fee2e2">7+ days</span><span style="background:#ffedd5">3–6 days</span><span style="background:#dcfce7">under 3 days</span>' : '<span style="background:#fef9c3">up to 7 days</span><span style="background:#fee2e2">over 7 days</span>';
     const html = `<!doctype html><html><head><title>${title}</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;color:#111}h2{margin:0 0 4px}p{margin:0 0 10px;font-size:13px}.lg span{display:inline-block;padding:2px 8px;margin-right:6px;border-radius:4px;font-size:11px}table{width:100%;border-collapse:collapse;margin-top:8px}td,th{border-bottom:1px solid #ddd;padding:5px 6px;text-align:left;font-size:11.5px}th{background:#f3f4f6}tfoot td{font-weight:700;border-top:2px solid #111;background:#fff}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body><h2>${title} · ${new Date().toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric' })}</h2><p>${list.length} orders · ${fmt(outstanding)} outstanding</p><div class="lg">${legend}</div><table><thead><tr><th>Order</th><th>Customer</th><th>In</th><th>${tab === 'overdue' ? 'Days late' : 'Days waiting'}</th><th>Stage</th><th style="text-align:right">Amount due</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td colspan="5">Total outstanding</td><td style="text-align:right">${fmt(outstanding)}</td></tr></tfoot></table></body></html>`;
-    // A hidden frame prints reliably in the desktop app (pop-up windows are blocked there).
-    const old = document.getElementById('safi-list-frame'); if (old) old.remove();
-    const fr = document.createElement('iframe');
-    fr.id = 'safi-list-frame';
-    fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
-    document.body.appendChild(fr);
-    const doc = fr.contentWindow.document;
-    doc.open(); doc.write(html); doc.close();
-    setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { toast('Could not open the print dialog', 'error'); } }, 300);
+    // Desktop: straight to Downloads as a PDF (browser: print window, Save as PDF).
+    safiSavePdf(html, `${title} ${SAFI_TIME.day()}`);
   }
 
   return (
     <div id="safi-backlog-list">
     <Card title={tab === 'overdue' ? `Overdue · ${overdue.length}` : `Uncollected · ${uncollected.length}`} action={
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-      <div className="safi-seg">{[['last', monthTag(-1)], ['this', monthTag(0)], ['custom', 'Custom']].map(([k, l]) => <button key={k} className={`safi-seg__btn ${per === k ? 'is-active' : ''}`} onClick={() => { setPer(k); setMore(false); }}>{l}</button>)}</div>
+      <div className="safi-seg">{[[1, 'Today'], ['yday', 'Yesterday'], [7, '7 days'], [30, '30 days'], ['this', monthTag(0)], ['last', monthTag(-1)], ['custom', 'Custom']].map(([k, l]) => <button key={k} className={`safi-seg__btn ${per === k ? 'is-active' : ''}`} onClick={() => { setPer(k); setMore(false); }}>{l}</button>)}</div>
       {per === 'custom' && <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="date" className="safi-input safi-input--inline" value={pFrom} max={pTo} onChange={e => setPFrom(e.target.value)}/><span className="safi-cell-sub">to</span><input type="date" className="safi-input safi-input--inline" value={pTo} min={pFrom} onChange={e => setPTo(e.target.value)}/></span>}
       <div className="safi-seg">
         <button className={`safi-seg__btn ${tab === 'overdue' ? 'is-active' : ''}`} onClick={() => { setTab('overdue'); setMore(false); }}>Overdue</button>
@@ -2685,7 +2689,7 @@ function OverdueCard({ D, setView, setActiveOrderId, money }) {
             {shown.map(o => { const d = days(o); return (
               <li key={o.id} className={shade(d)} onClick={() => { setActiveOrderId(o.id); setView('order-detail'); }}>
                 <b className="safi-mono">{orderNo(o.id)}</b>
-                <span>{tab === 'all' ? cname(o) : String(cname(o)).split(' ')[0]}{more && <small className="safi-mono">{fmt(due(o))}</small>}</span>
+                <span>{tab === 'all' ? cname(o) : String(cname(o)).split(' ')[0]}<small className="safi-mono">{fmt(due(o))}</small></span>
                 <em>{d === 0 ? (tab === 'overdue' ? 'today' : 'new') : `${d}d`}</em>
               </li>
             ); })}
@@ -2694,11 +2698,11 @@ function OverdueCard({ D, setView, setActiveOrderId, money }) {
       )}
       {list.length > 0 && (
         <div className="safi-overdue-foot">
-          {more && <span>Total outstanding <b className="safi-mono">{fmt(outstanding)}</b>{list.length > 100 ? ` · showing 100 of ${list.length}, download for all` : ''}</span>}
+          <span>Total outstanding <b className="safi-mono">{fmt(outstanding)}</b>{more && list.length > 100 ? ` · showing 100 of ${list.length}, download for all` : ''}</span>
           <span style={{ flex: 1 }}/>
           <div className="safi-seg"><button className={`safi-seg__btn ${newest ? 'is-active' : ''}`} onClick={() => setNewest(true)}>Newest first</button><button className={`safi-seg__btn ${!newest ? 'is-active' : ''}`} onClick={() => setNewest(false)}>Oldest first</button></div>
           {list.length > 12 && <Button kind="ghost" size="sm" onClick={() => setMore(!more)}>{more ? 'Show less' : `Show more (${Math.min(100, list.length)})`}</Button>}
-          {more && <Button kind="ghost" size="sm" icon="print" onClick={downloadPdf}>Download PDF</Button>}
+          <Button kind="ghost" size="sm" icon="download" onClick={downloadPdf}>Download PDF</Button>
         </div>
       )}
     </Card>
@@ -3379,6 +3383,7 @@ function CustomersScreen({ lang, money, setView, role }) {
   const [q, setQ] = useStateFD('');
   const [group, setGroup] = useStateFD('all');
   const [qrCamp, setQrCamp] = useStateFD(''); // one QR campaign picked from the QR sign-ups cards
+  const [ncTier, setNcTier] = useStateFD(''); // v2.7.2: tier picked on the cards; filters "New clients"
   const [sort, setSort] = useStateFD(() => localStorage.getItem('safi_cust_sort') || 'name');
   const [showAdd, setShowAdd] = useStateFD(false);
   const [sel, setSel] = useStateFD([]);
@@ -3479,10 +3484,50 @@ function CustomersScreen({ lang, money, setView, role }) {
 
       <div className="safi-grid safi-grid--4">
         <StatCard label="Total customers" value={D.customers.length} icon="users"/>
-        <StatCard label="Students" value={D.customers.filter(c => c.group === 'student').length}/>
-        <StatCard label="Normal" value={D.customers.filter(c => c.group === 'normal').length}/>
-        <StatCard label="Corporate accounts" value={D.customers.filter(c => c.group === 'corporate').length}/>
+        {[['student', 'Students'], ['normal', 'Normal'], ['corporate', 'Corporate accounts']].map(([k, l]) => (
+          <button key={k} type="button" className={`safi-stat-btn${ncTier === k ? ' is-on' : ''}`} onClick={() => setNcTier(ncTier === k ? '' : k)}
+            title={ncTier === k ? 'Tap again for all new clients' : `Show new ${l.toLowerCase()} below`}>
+            <StatCard label={l} value={D.customers.filter(c => c.group === k).length}/>
+          </button>
+        ))}
       </div>
+
+      {(() => {
+        // v2.7.2: new clients by the day they joined; the tier cards above filter it.
+        const today = SAFI_TIME.day(); const now = new Date();
+        const ymd = (d) => SAFI_TIME.day(d);
+        const wk = new Date(now); wk.setDate(now.getDate() - ((now.getDay() + 6) % 7)); // Monday
+        const mon = (off) => { const d = new Date(now.getFullYear(), now.getMonth() + off, 1); return { key: ymd(d).slice(0, 7), label: d.toLocaleDateString('en-GB', { month: 'long' }) }; };
+        const qStart = new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3, 1);
+        const qn = Math.floor(now.getMonth() / 3) + 1;
+        const j = (c) => String(c.joined || '').slice(0, 10);
+        const pool = D.customers.filter(c => !ncTier || c.group === ncTier);
+        const cnt = (f) => pool.filter(c => { const d = j(c); return d && f(d); }).length;
+        const m0 = mon(0), m1 = mon(-1);
+        const tiles = [
+          ['Today', cnt(d => d === today), 'hot'],
+          ['This week', cnt(d => d >= ymd(wk) && d <= today), ''],
+          [m0.label, cnt(d => d.slice(0, 7) === m0.key), ''],
+          [m1.label, cnt(d => d.slice(0, 7) === m1.key), ''],
+          [`Q${qn} ${now.getFullYear()}`, cnt(d => d >= ymd(qStart) && d <= today), ''],
+          [`Year ${now.getFullYear()}`, cnt(d => d.slice(0, 4) === String(now.getFullYear())), ''],
+        ];
+        const tierName = { student: 'Students', normal: 'Normal', corporate: 'Corporate' }[ncTier];
+        return (
+          <div className="safi-newcli">
+            <div className="safi-newcli__hd">
+              <div className="safi-newcli__ico"><Icon name="users" size={20}/></div>
+              <div>
+                <div className="safi-newcli__ttl">New clients{tierName ? <span className="safi-newcli__pill">{tierName}<button type="button" onClick={() => setNcTier('')} aria-label="Show all">×</button></span> : null}</div>
+                <div className="safi-newcli__sub">{tierName ? `${tierName} only · tap the card again for everyone` : 'By the day they joined · tap Students, Normal or Corporate to filter'}</div>
+              </div>
+            </div>
+            <div className="safi-newcli__tiles">
+              {tiles.map(([l, n, tone]) => <div key={l} className={`safi-newcli__t${tone ? ' is-' + tone : ''}${n === 0 ? ' is-zero' : ''}`}><span>{l}</span><b>{n}</b></div>)}
+            </div>
+          </div>
+        );
+      })()}
 
       {group === 'qr' && window.CampaignStats && <window.CampaignStats sel={qrCamp} onSel={setQrCamp}/>}
 
@@ -4112,6 +4157,21 @@ function PaymentsScreen({ lang, money, role }) {
         </div>
         </div>
       }>
+        {isManagement && !preset && (() => {
+          // v2.7.2: every payment received in the period (any order, delivered or not), by method.
+          const all = D.payments.filter(p => inPer(p) && hit(p));
+          const sum = (m) => all.filter(p => !m || p.method === m).reduce((a, p) => a + (Number(p.amount) || 0), 0);
+          const cnt = (m) => all.filter(p => (!m || p.method === m) && (Number(p.amount) || 0) > 0).length;
+          const lbl = per === 'today' ? 'today' : per === 'yesterday' ? 'yesterday' : per === 'this' ? 'in ' + monthTag(0) : per === 'last' ? 'in ' + monthTag(-1) : `${range[0].split('-').reverse().join('-')} – ${range[1].split('-').reverse().join('-')}`;
+          return (
+            <div className="safi-rcv">
+              <div className="safi-rcv__t is-main"><span>Received {lbl}</span><b className="safi-mono">{money(sum())}</b><em>{cnt()} payment{cnt() === 1 ? '' : 's'}{qq ? ' · matching the search' : ''}</em></div>
+              <div className="safi-rcv__t"><span>M-Pesa</span><b className="safi-mono">{money(sum('mpesa'))}</b><em>{cnt('mpesa')} payment{cnt('mpesa') === 1 ? '' : 's'}</em></div>
+              <div className="safi-rcv__t"><span>Bank</span><b className="safi-mono">{money(sum('bank'))}</b><em>{cnt('bank')} payment{cnt('bank') === 1 ? '' : 's'}</em></div>
+              <p className="safi-rcv__note">Every payment that came in, whether or not the order has gone out yet. "Collected today" on the dashboard counts only orders delivered / collected today.</p>
+            </div>
+          );
+        })()}
         {isManagement && (
           <div className="safi-paysel">
             <label className="safi-cell-sub" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={ledgerRows(rows).length > 0 && ledgerRows(rows).every(r => paySel.has(r.id))} onChange={e => setPaySel(e.target.checked ? new Set(ledgerRows(rows).map(r => r.id)) : new Set())}/> Select all shown ({ledgerRows(rows).length})</label>

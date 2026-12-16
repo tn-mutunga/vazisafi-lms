@@ -1,11 +1,30 @@
-VAZI SAFI LMS v2.7.1
+VAZI SAFI LMS v2.7.2
 
 PUBLISH: one Terminal block publishes, waits for GitHub to build, then updates THIS Mac safely
 (data backed up first). Other laptops: Check for updates, with the badge on Synced.
 Never choose "This laptop is correct" on a laptop that has been reset or reinstalled.
 
 COPY: paste everything in this folder into Documents/Vazi Safi/Laundry Management System
-and choose Replace. SQL: none needed for 2.7.1.
+and choose Replace. SQL: none needed for 2.7.2.
+
+NEW IN 2.7.2
+- Hand-overs (Pickup & Delivery, Riders): tabs on the right of the filter row: Paid · Unpaid,
+  each with its count (tap again to show all). They work together with the rider / At shop / Waiting chips and the period
+  (e.g. Bruce + Unpaid), and the PDF follows them. (Not delivered: the orange card, as before.)
+- Customers: a purple "New clients" banner under the totals: Today · This week (from Monday) ·
+  December · November · this quarter (e.g. Q4 2026) · this year, by the day each client joined.
+  Tap Students, Normal or Corporate to count only that group (an orange tag shows it); tap again
+  (or the × on the tag) for everyone.
+- Payments & Audit (Management): above the Transaction ledger, "Received today" (or yesterday / Dec /
+  Nov / the custom dates) with M-Pesa and Bank: EVERY payment that came in for the period, whether or
+  not the order has gone out (e.g. 16 Dec: KES 19,312 received vs KES 13,733 "Collected today", which
+  counts only orders delivered / collected today). Follows the search box too.
+- Dashboard stage card (I → W → H → D → R → C): when the window is narrow the stages wrap onto a
+  second row (between stages, each keeping its arrow) instead of being cut off.
+- Dashboard Overdue / Uncollected: every order shows its amount due, with "Total outstanding" and
+  "Download PDF" always there, even for a short list (before, only after "Show more").
+  The PDF saves straight to Downloads. Periods: Today · Yesterday · 7 days · 30 days · Dec · Nov ·
+  Custom (by intake date; was only Nov · Dec · Custom).
 
 NEW IN 2.7.1
 - Balances due: the whole button flashes red once the total passes your cut-off.
