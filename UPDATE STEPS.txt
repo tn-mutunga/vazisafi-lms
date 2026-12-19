@@ -1,11 +1,46 @@
-VAZI SAFI LMS v2.7.2
+VAZI SAFI LMS v2.7.4
 
 PUBLISH: one Terminal block publishes, waits for GitHub to build, then updates THIS Mac safely
 (data backed up first). Other laptops: Check for updates, with the badge on Synced.
 Never choose "This laptop is correct" on a laptop that has been reset or reinstalled.
 
 COPY: paste everything in this folder into Documents/Vazi Safi/Laundry Management System
-and choose Replace. SQL: none needed for 2.7.2.
+and choose Replace.
+SQL: run supabase/21_dispatch_slots.sql once (Supabase → SQL Editor → paste all → Run). It lets the
+  day of each pickup/delivery and the pickup phone/name reach every laptop.
+
+NEW IN 2.7.4
+- Pickup & Delivery: a red "Overdue" card (next to Scheduled · En route · Completed) and an "Overdue"
+  tab on the Dispatch board: every pickup/delivery still open whose day has passed, or whose time
+  slot today has ended. "Open dispatch" on the red overdue bar now opens straight on that list.
+- Pickup & Delivery calendar: clicking a day now scrolls down to the Dispatch board showing only that
+  day's jobs ("All days ×" clears it).
+- Schedule delivery: type the order number (required, any order still in the shop, whatever its
+  stage; suggestions appear as you type). The client's name, phone, balance and address fill in.
+- Order page: orders not yet Ready (e.g. at intake) show a purple line "Client wants it delivered on
+  a set day? · Schedule delivery"; once booked it shows the day and time, with "Change".
+- Schedule pickup: no order number. Phone is required, name optional. A phone already on file
+  links to that customer (name and address fill in); a new number is kept with the pickup and
+  shows on the Dispatch board as the name (or "New client") and phone.
+- Order page: the orange "Ready" bar has a third button, "Schedule delivery", for a client who
+  wants it on a later day. It opens the schedule form with the order and client filled in; pick the
+  day and time. Once scheduled the button shows the slot (e.g. "Delivery 20-12 14:00"); tap to change.
+- Customers: "Schedule pickup" at the top (walk-in inquiries: type the phone, name optional) and a
+  "Pickup" link on every client row, including QR sign-ups, which opens the form with that client's
+  name, phone and residence filled in.
+- Dispatch board: tap the time in the Slot column ("✎ change time") to change the day and times
+  when a client asks; Save. Every change is kept in the activity log (old → new).
+- FIX: the day of a pickup/delivery now reaches the other laptops (after the SQL above), so they
+  no longer show "date estimated · check".
+- Green confirmation pop-ups ("SMS sent to …", "Bruce is taking SF-… out", "Saved", etc.) now
+  disappear almost at once (about 1 second, never more than 2) instead of piling up on screen.
+  At most 2 show at a time, and a tap closes one. Red error messages still stay long enough to read.
+
+NEW IN 2.7.3
+- Hand-overs: a "Failed" tab next to Paid · Unpaid: every order in the list that has at least one
+  failed delivery attempt (rider brought it back: client not in, wrong address, etc.), with the
+  count. Works with the rider chips and the period (e.g. Bruce + Failed), and the PDF follows it.
+  Tap it again for all.
 
 NEW IN 2.7.2
 - Hand-overs (Pickup & Delivery, Riders): tabs on the right of the filter row: Paid · Unpaid,

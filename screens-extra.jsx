@@ -453,10 +453,21 @@ function DispatchScreen({ lang, money, setView, setActiveOrderId }) {
   const [show, setShow]   = useStateX(false);
   const [editId, setEdit] = useStateX(null);
   const [form, setForm]   = useStateX({ type: 'delivery', orderId: '', customerId: '', address: '', area: '', rider: D.staff.find(s => s.role === 'Rider')?.id || '', slotStart: '', slotEnd: '', notes: '' });
-  const [statusFilter, setStatusFilter] = useStateX('all');
+  // v2.7.4: "Open dispatch" on the red overdue bar lands on the Overdue tab.
+  const [statusFilter, setStatusFilter] = useStateX(() => { const p = window.__safiDispatchPreset; window.__safiDispatchPreset = null; return p || 'all'; });
   const [dayFilter, setDayFilter] = useStateX('');
+  // Overdue: still open (not completed / cancelled / failed) and its day has passed, or today's slot has ended.
+  const dxToday = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  const dxNow = new Date().toTimeString().slice(0, 5);
+  const isOverdue = (d) => !['completed', 'cancelled', 'failed'].includes(d.status) && d.slotDate && (d.slotDate < dxToday || (d.slotDate === dxToday && d.slotEnd && d.slotEnd < dxNow));
+  const overdueCount = D.dispatch.filter(isOverdue).length;
+  const boardRef = React.useRef(null);
+  const [slotEd, setSlotEd] = useStateX(null); // v2.7.4: change a job's day / time right in the list
+  const pickDay = (day) => { setDayFilter(day); if (day && statusFilter === 'overdue') setStatusFilter('all');
+    if (day) setTimeout(() => { try { boardRef.current && boardRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }, 60); };
+  const pickStatus = (st) => { setStatusFilter(st); if (st === 'overdue') setDayFilter(''); };
 
-  const filtered = D.dispatch.filter(d => (statusFilter === 'all' || d.status === statusFilter) && (!dayFilter || d.slotDate === dayFilter))
+  const filtered = D.dispatch.filter(d => (statusFilter === 'all' || (statusFilter === 'overdue' ? isOverdue(d) : d.status === statusFilter)) && (!dayFilter || d.slotDate === dayFilter))
     .sort((a, b) => String(a.slotDate || '9999').localeCompare(String(b.slotDate || '9999')) || String(a.slotStart || '').localeCompare(String(b.slotStart || '')));
   const counts = {
     scheduled:  D.dispatch.filter(d => d.status === 'scheduled').length,
@@ -466,18 +477,41 @@ function DispatchScreen({ lang, money, setView, setActiveOrderId }) {
 
   function openAdd(type) {
     setEdit(null);
-    setForm({ type: type || 'delivery', orderId: '', customerId: '', address: '', area: '', rider: D.staff.find(s => s.role === 'Rider')?.id || '', slotStart: '', slotEnd: '', notes: '' });
+    setForm({ type: type || 'delivery', orderId: '', customerId: '', contactName: '', contactPhone: '', address: '', area: '', rider: D.staff.find(s => s.role === 'Rider')?.id || '', slotDate: '', slotStart: '', slotEnd: '', notes: '' });
     setShow(true);
   }
+  // v2.7.4: opened from an order ("Schedule delivery") or a customer ("Schedule pickup"):
+  // the form opens straight away with the order / client filled in.
+  useEffectX(() => {
+    const pre = window.__safiDispatchOpen; window.__safiDispatchOpen = null;
+    if (!pre) return;
+    const base = { type: pre.type || 'delivery', orderId: '', customerId: '', contactName: '', contactPhone: '', address: '', area: '', rider: D.staff.find(s => s.role === 'Rider')?.id || '', slotDate: '', slotStart: '', slotEnd: '', notes: '' };
+    const o = pre.orderId ? D.orders.find(x => x.id === pre.orderId) : null;
+    const c = D.customers.find(x => x.id === (pre.customerId || (o && o.customer)));
+    setEdit(null);
+    setForm({ ...base, orderId: o ? o.id : '', customerId: c ? c.id : '',
+      contactName: pre.type === 'pickup' && c ? c.name : '', contactPhone: pre.type === 'pickup' && c ? (c.phone || '') : '',
+      address: (c && (c.address || c.location)) || '' });
+    setShow(true);
+  }, []);
   function openEdit(d) {
     setEdit(d.id);
-    setForm({ type: d.type, orderId: d.orderId, customerId: d.customerId, address: d.address, area: d.area, rider: d.rider, slotDate: d.slotDate || '', slotStart: d.slotStart, slotEnd: d.slotEnd, notes: d.notes });
+    setForm({ type: d.type, orderId: d.orderId, customerId: d.customerId, contactName: d.contactName || '', contactPhone: d.contactPhone || '', address: d.address, area: d.area, rider: d.rider, slotDate: d.slotDate || '', slotStart: d.slotStart, slotEnd: d.slotEnd, notes: d.notes });
     setShow(true);
   }
   function submit() {
-    if (!form.address) { toast('Address required', 'error'); return; }
-    if (editId) { window.SAFI_STORE.updateDispatch(editId, form); toast('Dispatch updated'); }
-    else { window.SAFI_STORE.addDispatch(form); toast('Dispatch scheduled'); }
+    // v2.7.4: a delivery needs a Ready order; a pickup needs a phone number (name optional).
+    let f = form;
+    if (f.type === 'delivery' && !f.orderId) { toast('Type the order number to deliver', 'error'); return; }
+    if (f.type === 'pickup') {
+      const digits = String(f.contactPhone || '').replace(/\D/g, '').replace(/^(254|0)/, '');
+      const c = f.customerId ? D.customers.find(x => x.id === f.customerId) : null;
+      if (digits.length < 9 && !(c && c.phone)) { toast('Phone number required for a pickup (e.g. 712 345 678)', 'error'); return; }
+      f = { ...f, orderId: f.orderId || '' };
+    }
+    if (!f.address) { toast('Address required', 'error'); return; }
+    if (editId) { window.SAFI_STORE.updateDispatch(editId, f); toast('Dispatch updated'); }
+    else { window.SAFI_STORE.addDispatch(f); toast('Dispatch scheduled'); }
     setShow(false);
   }
   function changeStatus(id, status) {
@@ -548,29 +582,38 @@ function DispatchScreen({ lang, money, setView, setActiveOrderId }) {
 
       {showHo && window.HandOversCard ? <div style={{ marginBottom: 16 }}><window.HandOversCard setView={setView} setActiveOrderId={setActiveOrderId}/></div> : null}
 
-      <div className="safi-grid safi-grid--3">
-        <button className={`safi-stat safi-stat--issue ${statusFilter === 'scheduled' ? 'is-selected' : ''}`} style={{ borderLeftColor: 'var(--amber)', textAlign: 'left', cursor: 'pointer' }} onClick={() => setStatusFilter('scheduled')}>
+      <div className="safi-grid safi-grid--4">
+        <button className={`safi-stat safi-stat--issue ${statusFilter === 'overdue' ? 'is-selected' : ''}`} style={{ borderLeftColor: 'var(--red, #dc2626)', textAlign: 'left', cursor: 'pointer' }} onClick={() => { pickStatus('overdue'); setTimeout(() => { try { boardRef.current && boardRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }, 60); }}>
+          <div className="safi-stat__label">Overdue</div>
+          <div className="safi-stat__value" style={overdueCount ? { color: '#dc2626' } : undefined}>{overdueCount}</div>
+        </button>
+        <button className={`safi-stat safi-stat--issue ${statusFilter === 'scheduled' ? 'is-selected' : ''}`} style={{ borderLeftColor: 'var(--amber)', textAlign: 'left', cursor: 'pointer' }} onClick={() => pickStatus('scheduled')}>
           <div className="safi-stat__label">Scheduled</div>
           <div className="safi-stat__value">{counts.scheduled}</div>
         </button>
-        <button className="safi-stat safi-stat--issue" style={{ borderLeftColor: 'var(--brand)', textAlign: 'left', cursor: 'pointer' }} onClick={() => setStatusFilter('en-route')}>
+        <button className="safi-stat safi-stat--issue" style={{ borderLeftColor: 'var(--brand)', textAlign: 'left', cursor: 'pointer' }} onClick={() => pickStatus('en-route')}>
           <div className="safi-stat__label">En route</div>
           <div className="safi-stat__value">{counts['en-route']}</div>
         </button>
-        <button className="safi-stat safi-stat--issue" style={{ borderLeftColor: 'var(--green)', textAlign: 'left', cursor: 'pointer' }} onClick={() => setStatusFilter('completed')}>
+        <button className="safi-stat safi-stat--issue" style={{ borderLeftColor: 'var(--green)', textAlign: 'left', cursor: 'pointer' }} onClick={() => pickStatus('completed')}>
           <div className="safi-stat__label">Completed</div>
           <div className="safi-stat__value">{counts.completed}</div>
         </button>
       </div>
 
-      {window.DispatchCalendar && <window.DispatchCalendar value={dayFilter} onPick={setDayFilter}/>}
+      {window.DispatchCalendar && <window.DispatchCalendar value={dayFilter} onPick={pickDay}/>}
 
-      <Card pad={false} title={`Dispatch board · ${statusFilter === 'all' ? 'all' : statusFilter}${dayFilter ? ' · ' + dayFilter : ''}`} action={
+      <div ref={boardRef} style={{ scrollMarginTop: 12 }}>
+      <Card pad={false} title={`Dispatch board · ${statusFilter === 'all' ? 'all' : statusFilter}${dayFilter ? ' · ' + dayFilter.split('-').reverse().join('-') : ''}`} action={
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+        {dayFilter && <button className="safi-rowlink" onClick={() => setDayFilter('')}>All days ×</button>}
         <div className="safi-tabs">
-          <button className={`safi-tabs__btn ${statusFilter === 'all' ? 'is-active' : ''}`} onClick={() => setStatusFilter('all')}>All</button>
+          <button className={`safi-tabs__btn ${statusFilter === 'all' ? 'is-active' : ''}`} onClick={() => pickStatus('all')}>All</button>
+          <button className={`safi-tabs__btn safi-tabs__btn--late ${statusFilter === 'overdue' ? 'is-active' : ''}`} onClick={() => pickStatus('overdue')}>Overdue{overdueCount ? ` (${overdueCount})` : ''}</button>
           {['scheduled', 'en-route', 'completed'].map(s => (
-            <button key={s} className={`safi-tabs__btn ${statusFilter === s ? 'is-active' : ''}`} onClick={() => setStatusFilter(s)}>{s}</button>
+            <button key={s} className={`safi-tabs__btn ${statusFilter === s ? 'is-active' : ''}`} onClick={() => pickStatus(s)}>{s}</button>
           ))}
+        </div>
         </div>
       }>
         <Table
@@ -579,10 +622,25 @@ function DispatchScreen({ lang, money, setView, setActiveOrderId }) {
             { label: 'Order', render: r => r.orderId ? <span className="safi-mono">{orderNo(r.orderId)}</span> : <span className="safi-cell-sub">—</span> },
             { label: 'Customer', render: r => {
               const c = D.customers.find(x => x.id === r.customerId);
-              return c ? <div><div className="safi-cell-strong">{c.name}</div><div className="safi-cell-sub">{c.prefix} {c.phone}</div></div> : <span className="safi-cell-sub">Walk-in</span>;
+              if (c) return <div><div className="safi-cell-strong">{c.name}</div><div className="safi-cell-sub">{c.prefix} {c.phone}</div></div>;
+              if (r.contactPhone || r.contactName) return <div><div className="safi-cell-strong">{r.contactName || 'New client'}</div><div className="safi-cell-sub safi-mono">{r.contactPhone}</div></div>;
+              return <span className="safi-cell-sub">Walk-in</span>;
             }},
             { label: 'Address', render: r => <div><div>{r.address}</div>{r.area && <div className="safi-cell-sub">{r.area}</div>}</div> },
-            { label: 'Slot', render: r => (r.slotDate || r.slotStart) ? <div><span className="safi-mono">{r.slotDate ? dmy(r.slotDate) + ' ' : ''}{r.slotStart}{r.slotEnd ? ' – ' + r.slotEnd : ''}</span>{r.slotDateGuessed && <div className="safi-cell-sub" title="Filled in from the order. Edit to confirm.">date estimated · check</div>}</div> : <span className="safi-cell-sub">—</span> },
+            { label: 'Slot', render: r => {
+              if (slotEd && slotEd.id === r.id) return (
+                <div className="safi-slot-ed" onClick={e => e.stopPropagation()}>
+                  <input type="date" className="safi-input safi-input--inline safi-mono" value={slotEd.date} onChange={e => setSlotEd({ ...slotEd, date: e.target.value })}/>
+                  <span className="safi-slot-ed__t"><input type="time" className="safi-input safi-input--inline safi-mono" value={slotEd.start} onChange={e => setSlotEd({ ...slotEd, start: e.target.value })}/>–<input type="time" className="safi-input safi-input--inline safi-mono" value={slotEd.end} onChange={e => setSlotEd({ ...slotEd, end: e.target.value })}/></span>
+                  <span className="safi-slot-ed__b"><button className="safi-rowlink" onClick={() => { window.SAFI_STORE.updateDispatch(r.id, { slotDate: slotEd.date, slotStart: slotEd.start, slotEnd: slotEd.end }); setSlotEd(null); toast('Time changed'); }}>Save</button><button className="safi-rowlink safi-rowlink--muted" onClick={() => setSlotEd(null)}>Cancel</button></span>
+                </div>);
+              const has = r.slotDate || r.slotStart;
+              const editable = !['completed', 'cancelled', 'failed'].includes(r.status);
+              return <div className={`safi-slot${editable ? ' is-edit' : ''}`} title={editable ? 'Change the day or time' : undefined} onClick={editable ? () => setSlotEd({ id: r.id, date: r.slotDate || '', start: r.slotStart || '', end: r.slotEnd || '' }) : undefined}>
+                {has ? <span className="safi-mono">{r.slotDate ? dmy(r.slotDate) + ' ' : ''}{r.slotStart}{r.slotEnd ? ' – ' + r.slotEnd : ''}</span> : <span className="safi-cell-sub">—</span>}
+                {r.slotDateGuessed && <div className="safi-cell-sub" title="Filled in from the order. Edit to confirm.">date estimated · check</div>}
+                {editable && <div className="safi-slot__chg">✎ change time</div>}
+              </div>; } },
             { label: 'Rider', render: r => {
               const s = D.staff.find(x => x.id === r.rider);
               return s ? <span className="safi-cell-cust"><Icon name="rider" size={14}/> &nbsp;<b>{s.name}</b></span> : <span className="safi-cell-sub">Unassigned</span>;
@@ -597,9 +655,10 @@ function DispatchScreen({ lang, money, setView, setActiveOrderId }) {
             )},
           ]}
           rows={filtered}
-          empty="No dispatch jobs in this view."
+          empty={statusFilter === 'overdue' ? 'Nothing overdue. 🎉' : 'No dispatch jobs in this view.'}
         />
       </Card>
+      </div>
 
       {/* Add / edit dispatch modal */}
       <Modal open={show} onClose={() => setShow(false)} title={editId ? 'Edit dispatch' : (form.type === 'pickup' ? 'Schedule pickup' : 'Schedule delivery')} width={620}
@@ -614,15 +673,42 @@ function DispatchScreen({ lang, money, setView, setActiveOrderId }) {
               <button className={`safi-seg__btn ${form.type === 'delivery' ? 'is-active' : ''}`} onClick={() => setForm({ ...form, type: 'delivery' })}><Icon name="truck" size={14}/> Delivery</button>
             </div>
           </label>
-          <div className="safi-form__row">
-            <label>Order # (optional)<input className="safi-input safi-mono" value={form.orderId} onChange={e => setForm({ ...form, orderId: e.target.value.toUpperCase() })} placeholder="SF-2425"/></label>
-            <label>Customer
-              <window.CustomerTypeahead value={form.customerId} onChange={id => {
-                const lastOrder = id ? D.orders.find(o => o.customer === id && o.status !== 'collected') : null;
-                setForm(f => ({ ...f, customerId: id, orderId: f.orderId || (lastOrder ? lastOrder.id : '') }));
-              }}/>
-            </label>
-          </div>
+          {form.type === 'delivery' ? (() => {
+            // Deliveries: type the order number (any order still in the shop, whatever its stage);
+            // the client's name, phone, balance and address fill in from the order.
+            const cOf = (o) => D.customers.find(c => c.id === o.customer);
+            const cur = form.orderId ? D.orders.find(o => o.id === form.orderId) : null;
+            const cc = cur ? cOf(cur) : null;
+            const bal = cur ? Math.max(0, Math.round((cur.total || 0) - (cur.paid || 0))) : 0;
+            const Picker = window.OrderPicker;
+            return <>
+              <label>Order number <span className="safi-req">required</span>
+                {Picker ? <Picker D={D} value={form.orderId} onPick={(o) => {
+                  const c = o ? cOf(o) : null;
+                  setForm(f => ({ ...f, orderId: o ? o.id : '', customerId: c ? c.id : '', address: o ? ((c && (c.address || c.location)) || f.address) : f.address }));
+                }}/> : <input className="safi-input safi-mono" value={form.orderId} onChange={e => setForm({ ...form, orderId: e.target.value.toUpperCase() })} placeholder="SF-2425"/>}
+              </label>
+              {cur && <div className="safi-dx-auto">
+                <div><span>Client</span><b>{cc ? cc.name : 'Walk-in'}</b></div>
+                <div><span>Phone</span><b className="safi-mono">{cc ? `${cc.prefix || '+254'} ${cc.phone || ''}` : '—'}</b></div>
+                <div><span>{cur.status === 'collected' ? 'Status' : 'Balance'}</span><b className={bal > 0 && cur.status !== 'collected' ? 'safi-neg' : ''}>{cur.status === 'collected' ? 'Collected' : bal > 0 ? 'KES ' + bal.toLocaleString('en-KE') : 'Paid'}</b></div>
+              </div>}
+            </>;
+          })() : (
+            <div className="safi-form__row">
+              <label>Phone <span className="safi-req">required</span>
+                <input className="safi-input safi-mono" inputMode="tel" value={form.contactPhone || ''} placeholder="712 345 678" onChange={e => {
+                  const v = e.target.value; const digits = v.replace(/\D/g, '').replace(/^(254|0)/, '');
+                  const c = digits.length >= 9 && window.SAFI_STORE.findByPhone ? window.SAFI_STORE.findByPhone('+254', digits) : null;
+                  setForm(f => ({ ...f, contactPhone: v, customerId: c ? c.id : '', contactName: c ? c.name : (f.customerId ? '' : f.contactName), address: f.address || (c && (c.address || c.location)) || '' }));
+                }}/>
+                {form.customerId && <span className="safi-hint">On file: {(D.customers.find(c => c.id === form.customerId) || {}).name}</span>}
+              </label>
+              <label>Name (optional)
+                <input className="safi-input" value={form.contactName || ''} placeholder="e.g. Christine" onChange={e => setForm(f => ({ ...f, contactName: e.target.value }))}/>
+              </label>
+            </div>
+          )}
           <label>Address<input className="safi-input" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} placeholder="Block & house number, gate / landmark"/></label>
           <label>Area / Estate<input className="safi-input" value={form.area} onChange={e => setForm({ ...form, area: e.target.value })} placeholder="Kilimani · Karen · Ngong Rd…"/></label>
           <div className="safi-form__row">

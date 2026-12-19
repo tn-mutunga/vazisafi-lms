@@ -750,10 +750,11 @@ window.SAFI_STORE = (() => {
     },
 
     // ── Pickup & Delivery dispatch ─────────────────────────
-    addDispatch({ orderId, customerId, type, address, area, rider, slotDate, slotStart, slotEnd, notes }) {
+    addDispatch({ orderId, customerId, type, address, area, rider, slotDate, slotStart, slotEnd, notes, contactName, contactPhone }) {
       const id = nextId('dx');
       const d = {
         id, orderId: orderId || '', customerId: customerId || '',
+        contactName: contactName || '', contactPhone: contactPhone || '',
         type: type || 'delivery', // 'pickup' or 'delivery'
         address: address || '', area: area || '',
         rider: rider || '', slotDate: slotDate || '', slotStart: slotStart || '', slotEnd: slotEnd || '',
@@ -766,6 +767,12 @@ window.SAFI_STORE = (() => {
     },
     updateDispatch(id, patch) {
       if (patch.slotDate) patch = { ...patch, slotDateGuessed: false };
+      { const was = state.dispatch.find(d => d.id === id);
+        if (was && ('slotDate' in patch || 'slotStart' in patch || 'slotEnd' in patch)) {
+          const fmt = (x) => `${x.slotDate || '—'} ${x.slotStart || ''}${x.slotEnd ? '–' + x.slotEnd : ''}`.trim();
+          const nw = { ...was, ...patch };
+          if (fmt(was) !== fmt(nw)) audit('dispatch.time', id, `${was.type === 'pickup' ? 'Pickup' : 'Delivery'}${was.orderId ? ' ' + was.orderId : ''}: ${fmt(was)} → ${fmt(nw)}`);
+        } }
       state.dispatch = state.dispatch.map(d => d.id === id ? { ...d, ...patch } : d);
       save();
     },

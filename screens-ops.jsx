@@ -63,7 +63,7 @@ function DispatchReminders({ setView }) {
         {dueToday[0]?.slotStart && <span className="safi-cell-sub"> · next at {[...dueToday].filter(d => d.slotStart).sort((a, b) => a.slotStart.localeCompare(b.slotStart))[0]?.slotStart}</span>}
       </span>
       <button className="safi-dxbar__snd" title={soundOn ? 'Chime on' : 'Chime off'} onClick={() => window.SAFI_STORE.setSetting('dispatchChime', !soundOn)}>{soundOn ? 'Chime on' : 'Chime off'}</button>
-      <button className="safi-rowlink" onClick={() => setView('dispatch')}>Open dispatch →</button>
+      <button className="safi-rowlink" onClick={() => { window.__safiDispatchPreset = overdue.length ? 'overdue' : null; setView('dispatch'); }}>Open dispatch →</button>
     </div>
   );
 }

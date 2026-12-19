@@ -87,6 +87,22 @@
     } catch (e) {}
   }
 
+  // Pickup / delivery day and the pickup contact (name + phone): three dispatch columns added
+  // by supabase/21_dispatch_slots.sql. Before that the day stayed on one laptop only, so the
+  // others showed "date estimated · check". Sent only once the cloud has them.
+  let V21 = false;
+  try { V21 = localStorage.getItem('safi_cols_v21') === '1'; } catch (e) {}
+  let v21Tried = 0;
+  async function probeV21() {
+    if (V21 || Date.now() - v21Tried < 3600e3) return;
+    v21Tried = Date.now();
+    try {
+      await C().raw('/rest/v1/dispatch?select=slot_date,contact_name,contact_phone&limit=1', { method: 'GET' });
+      V21 = true;
+      try { localStorage.setItem('safi_cols_v21', '1'); } catch (e) {}
+    } catch (e) {}
+  }
+
   let BRANCH = 'main';
 
   // Money recorded against each order in the payments ledger (cached per payments list).
@@ -189,10 +205,12 @@
       up: (r) => ({ id: r.id, branch_id: BRANCH, order_id: r.orderId || null, customer_id: r.customerId || null,
         kind: r.type === 'pickup' ? 'pickup' : 'delivery', address: s(r.address), area: s(r.area),
         rider: s(r.rider), slot_start: s(r.slotStart), slot_end: s(r.slotEnd), notes: s(r.notes),
-        status: r.status || 'scheduled', created_at: tsNow(r.created) }),
+        status: r.status || 'scheduled', created_at: tsNow(r.created),
+        ...(V21 ? { slot_date: s(r.slotDate), contact_name: s(r.contactName), contact_phone: s(r.contactPhone) } : {}) }),
       down: (r) => ({ id: r.id, orderId: r.order_id || '', customerId: r.customer_id || '', type: r.kind,
         address: r.address, area: r.area, rider: r.rider, slotStart: r.slot_start, slotEnd: r.slot_end,
-        notes: r.notes, status: r.status, created: fromTs(r.created_at) }),
+        notes: r.notes, status: r.status, created: fromTs(r.created_at),
+        ...(r.slot_date !== undefined ? { slotDate: r.slot_date || '', contactName: r.contact_name || '', contactPhone: r.contact_phone || '' } : {}) }),
     },
     {
       key: 'deliveryCards', table: 'delivery_cards', pk: 'id', branch: true,
@@ -492,6 +510,7 @@
     await probeV8();
     await probeV16();
     await probeV17();
+    await probeV21();
     const st = S().get();
     const ids = {};
     for (const k of ['customers', 'orders', 'staff', 'services', 'expenseCategories', 'dispatch'])

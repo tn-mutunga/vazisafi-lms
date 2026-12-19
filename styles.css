@@ -3814,3 +3814,27 @@ button.safi-syncpill:hover{filter:brightness(.97)}
 .safi-stagecount{display:inline;white-space:normal!important;line-height:1.35}
 .safi-stagecount .safi-stg{white-space:nowrap;display:inline-block}
 .safi-stagecount .safi-stg>i{font-style:normal;color:#6d3aae;margin-right:.28em}
+
+/* Dispatch board: Overdue tab (v2.7.4) */
+.safi-tabs__btn--late{color:#b91c1c}
+.safi-tabs__btn--late.is-active{color:#b91c1c;border-color:#dc2626}
+
+/* Dispatch: delivery auto-fill + editable time slot (v2.7.4) */
+.safi-dx-auto{display:grid;grid-template-columns:2fr 1.5fr 1fr;gap:8px;margin:-4px 0 6px;padding:10px 12px;border-radius:10px;background:var(--brand-soft,#f3eefa);border:1px solid #e4d8f3}
+.safi-dx-auto div{display:flex;flex-direction:column;gap:1px}
+.safi-dx-auto span{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3)}
+.safi-dx-auto b{font-size:14px}
+.safi-slot.is-edit{cursor:pointer;border-radius:8px;padding:2px 4px;margin:-2px -4px}
+.safi-slot.is-edit:hover{background:var(--gray-soft)}
+.safi-slot__chg{font-size:11.5px;color:var(--brand);opacity:0;transition:opacity .12s}
+.safi-slot.is-edit:hover .safi-slot__chg{opacity:1}
+.safi-slot-ed{display:flex;flex-direction:column;gap:6px;min-width:200px}
+.safi-slot-ed__t{display:flex;align-items:center;gap:4px}
+.safi-slot-ed__t input{width:92px}
+.safi-slot-ed__b{display:flex;gap:10px}
+.safi-rowlink--muted{color:var(--ink-3)!important}
+
+.safi-hobar__b--sched{background:#ede7f8!important;border-color:#cdb8ec!important;color:#4a2476!important}
+
+.safi-dxline{display:flex;align-items:center;gap:10px;margin:0 0 16px;padding:10px 14px;border-radius:12px;background:#f6f1fc;border:1px solid #e4d8f3;color:#3d1c66;font-size:13.5px}
+.safi-dxline>span{flex:1}

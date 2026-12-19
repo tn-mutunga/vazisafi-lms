@@ -948,6 +948,9 @@ ${payLines ? `<div class="pay"><b>How to pay</b><br>${payLines}${settings.payToN
   safiSavePdf(html, fname);
 }
 
+// v2.7.4: open Pickup & Delivery with the schedule form already filled in.
+window.safiScheduleDispatch = (pre) => { window.__safiDispatchOpen = pre || { type: 'delivery' }; window.__safiSetView && window.__safiSetView('dispatch'); };
+
 function NewOrderPreview({ items, subtotal, discount, discountPct, total, deposit, balance, method, txn, customer, effGroup, services, money }) {
   // Group by service
   const groups = [];
@@ -1400,12 +1403,28 @@ function OrderDetail({ orderId, setView, setActiveOrderId, lang, money, role }) 
         </div>
       </Card>
 
+      {o.status !== 'ready' && o.status !== 'collected' && !o.refunded && (() => {
+        // v2.7.4: a client can ask for a delivery day at intake or while it is being washed.
+        const dx = (D.dispatch || []).find(x => x.orderId === o.id && x.type === 'delivery' && !['completed', 'cancelled', 'failed'].includes(x.status));
+        return <div className="safi-dxline">
+          <Icon name="calendar" size={15}/>
+          <span>{dx ? <>Delivery booked for <b>{dx.slotDate ? dx.slotDate.split('-').reverse().join('-') : 'a day not set'}{dx.slotStart ? ' · ' + dx.slotStart + (dx.slotEnd ? '–' + dx.slotEnd : '') : ''}</b></> : 'Client wants it delivered on a set day?'}</span>
+          <button className="safi-hobar__b" onClick={() => window.safiScheduleDispatch({ type: 'delivery', orderId: o.id })}>{dx ? 'Change' : 'Schedule delivery'}</button>
+        </div>;
+      })()}
       {o.status === 'ready' && (String(o.in || '') >= SAFI_HO_FROM || o.handover) && !(o.handover && o.handover.how === 'rider' && !o.handover.deliveredAt) && (
         <div className="safi-hobar">
           <Icon name="alert" size={16}/>
           <span><b>Ready{(o.total || 0) - (o.paid || 0) <= 0 ? ' · paid' : ''}.</b> When it leaves the shop, record who took it out.</span>
           <button className="safi-hobar__b" onClick={() => window.dispatchEvent(new CustomEvent('safi-handover', { detail: 'shop' }))}><Icon name="home" size={14}/>Collected at the shop</button>
           <button className="safi-hobar__b" onClick={() => window.dispatchEvent(new CustomEvent('safi-handover', { detail: 'rider' }))}><Icon name="rider" size={14}/>Send with a rider</button>
+          {(() => { // v2.7.4: client wants it on a later day → schedule the delivery from here
+            const dx = (D.dispatch || []).find(x => x.orderId === o.id && x.type === 'delivery' && !['completed', 'cancelled', 'failed'].includes(x.status));
+            return dx
+              ? <button className="safi-hobar__b safi-hobar__b--sched" onClick={() => window.safiScheduleDispatch({ type: 'delivery', orderId: o.id })} title="Open Pickup & Delivery">
+                  <Icon name="calendar" size={14}/>Delivery {dx.slotDate ? dx.slotDate.slice(8, 10) + '-' + dx.slotDate.slice(5, 7) : 'scheduled'}{dx.slotStart ? ' ' + dx.slotStart : ''}</button>
+              : <button className="safi-hobar__b" onClick={() => window.safiScheduleDispatch({ type: 'delivery', orderId: o.id })}><Icon name="calendar" size={14}/>Schedule delivery</button>;
+          })()}
         </div>
       )}
 
@@ -1798,7 +1817,7 @@ function HandOversCard({ setView, setActiveOrderId }) {
   const [per, setPer] = useStateFD(ui0 ? ui0.per : 'month'); // default: this month
   const [cf, setCf] = useStateFD(ui0 ? ui0.cf : '');
   const [ct, setCt] = useStateFD(ui0 ? ui0.ct : '');
-  const [pay, setPay] = useStateFD(ui0 && ['paid', 'unpaid'].includes(ui0.pay) ? ui0.pay : 'any'); // v2.7.2: Paid / Unpaid
+  const [pay, setPay] = useStateFD(ui0 && ['paid', 'unpaid', 'failed'].includes(ui0.pay) ? ui0.pay : 'any'); // v2.7.2: Paid / Unpaid · v2.7.3: Failed
   useEffectFD(() => { window.__safiHoUI = { day: SAFI_TIME.day(), who, per, cf, ct, pay }; }, [who, per, cf, ct, pay]);
   const name = (id) => (D.staff.find(s => s.id === id) || {}).name || '—';
   const P = hoPeriod(per, cf, ct);
@@ -1817,12 +1836,13 @@ function HandOversCard({ setView, setActiveOrderId }) {
   const base = (who === 'pending' ? pendingAll : who === 'waiting' ? waiting : isRider ? riderOrders(who)
     : [...(who === 'all' ? waiting : []), ...rows.filter(o => who === 'all' || o.handover.how === 'shop')]).sort(byDate);
   const owes = (o) => Math.round((Number(o.total) || 0) - (Number(o.paid) || 0)) > 0;
-  const payTest = { any: () => true, paid: o => !owes(o), unpaid: owes };
+  const failed = (o) => !!(o.handover && (o.handover.attempts || []).length);
+  const payTest = { any: () => true, paid: o => !owes(o), unpaid: owes, failed };
   const shown = base.filter(payTest[pay] || payTest.any);
   const totals = hoRiderTotals(D, P.from, P.to);
   const cust = (o) => (D.customers.find(c => c.id === o.customer) || {}).name || '';
   const whoLabel = (who === 'pending' ? 'Not delivered yet (all dates)' : who === 'all' ? 'All' : who === 'waiting' ? 'Waiting' : who === 'shop' ? 'At shop' : name(who))
-    + (pay === 'any' ? '' : ' · ' + { paid: 'Paid', unpaid: 'Unpaid' }[pay]);
+    + (pay === 'any' ? '' : ' · ' + { paid: 'Paid', unpaid: 'Unpaid', failed: 'Failed delivery' }[pay]);
   return (
     <Card title="Hand-overs · who took each order out" pad={false}
       action={<div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><div className="safi-seg safi-ho__seg">{[[1, 'Today'], ['yday', 'Yesterday'], [7, '7 days'], [30, '30 days'], ['month', hoPeriod('month').label], ['last', hoPeriod('last').label], ['custom', 'Custom']].map(([d, l]) => <button key={d} className={`safi-seg__btn ${per === d ? 'is-active' : ''}`} onClick={() => { setPer(d); if (d === 'custom' && !cf) { setCf(SAFI_TIME.day().slice(0, 7) + '-01'); setCt(SAFI_TIME.day()); } }}>{l}</button>)}</div>
@@ -1838,7 +1858,7 @@ function HandOversCard({ setView, setActiveOrderId }) {
         {[['all', `All (${rows.length + waiting.length})`], ...(waiting.length ? [['waiting', `⚑ Waiting (${waiting.length})`]] : []), ...[...new Set([...riders, ...totals.map(t => t.id)])].map(r => [r, `${name(r).split(' ')[0]} (${riderOrders(r).length})`]), ['shop', `At shop (${rows.filter(o => o.handover.how === 'shop').length})`]].map(([k, l]) => (
           <button key={k} className={`safi-chip ${who === k ? 'is-active' : ''}`} onClick={() => setWho(k)}>{l}</button>))}
         <span style={{ flex: 1 }}/>
-        <div className="safi-seg">{[['paid', `Paid (${base.filter(payTest.paid).length})`], ['unpaid', `Unpaid (${base.filter(owes).length})`]].map(([k, l]) => (
+        <div className="safi-seg">{[['paid', `Paid (${base.filter(payTest.paid).length})`], ['unpaid', `Unpaid (${base.filter(owes).length})`], ['failed', `Failed (${base.filter(failed).length})`]].map(([k, l]) => (
           <button key={k} className={`safi-seg__btn ${pay === k ? 'is-active' : ''}`} onClick={() => setPay(pay === k ? 'any' : k)} title={pay === k ? 'Tap again to show all' : undefined}>{l}</button>))}</div>
       </div>
       <Table
@@ -2611,6 +2631,7 @@ function PaymentModal({ open, onClose, orderId, suggested = 0, customerName = ''
 }
 
 // Order search with autocomplete (order no. or customer name). Hides the laptop suffix.
+window.OrderPicker = OrderPicker;
 function OrderPicker({ D, value, onPick }) {
   const [q, setQ] = useStateFD('');
   const [open, setOpen] = useStateFD(false);
@@ -2623,7 +2644,7 @@ function OrderPicker({ D, value, onPick }) {
     <div className="safi-multi">
       <input className="safi-multi__input safi-mono" placeholder="Order no. or name" value={q}
         onChange={e => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onKeyDown={e => { if (e.key === 'Enter' && hits[0]) { e.preventDefault(); onPick(hits[0]); setQ(''); } }}/>
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (hits[0]) { onPick(hits[0]); setQ(''); } } }}/>
       {open && hits.length > 0 && (
         <div className="safi-multi__menu">
           {hits.map(o => <button type="button" key={o.id} onMouseDown={() => { onPick(o); setQ(''); setOpen(false); }}><b className="safi-mono">{orderNo(o.id)}</b><span>{cname(o)}</span><span className="safi-cell-sub">bal {Math.max(0, (o.total || 0) - (o.paid || 0)).toLocaleString()}</span></button>)}
@@ -3478,6 +3499,7 @@ function CustomersScreen({ lang, money, setView, role }) {
           {role === 'owner' && <Button kind="ghost" icon="print" onClick={() => exportCustomersCSV(D.customers)}>Export CSV</Button>}
           {owner && sel.length > 0 && <Button kind="danger" onClick={() => del(sel, `${sel.length} selected customer${sel.length === 1 ? '' : 's'}`)}>Delete selected ({sel.length})</Button>}
           
+          <Button kind="ghost" icon="pickup" onClick={() => window.safiScheduleDispatch({ type: 'pickup' })}>Schedule pickup</Button>
           <Button kind="primary" icon="plus" onClick={() => setShowAdd(true)}>{t('add_customer', lang)}</Button>
         </>}
       />
@@ -3595,6 +3617,7 @@ function CustomersScreen({ lang, money, setView, role }) {
             { label: 'Residence', render: r => r.location ? <span className="safi-cell-sub">{r.location}</span> : <span className="safi-cell-sub">—</span> },
             { label: '', render: r => (
               <div className="safi-rowacts">
+                <button className="safi-rowlink" title="Schedule a pickup for this client" onClick={() => window.safiScheduleDispatch({ type: 'pickup', customerId: r.id })}>Pickup</button>
                 <button className="safi-rowlink" onClick={() => setEditC({ id: r.id, name: r.name, prefix: r.prefix || '+254', phone: r.phone, location: r.location || '', group: r.group })}>Edit</button>
                 {owner && <button className="safi-rowlink safi-rowlink--danger" onClick={() => del([r.id], r.name)}>Delete</button>}
               </div>

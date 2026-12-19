@@ -177,15 +177,20 @@ function ToastHost() {
   const [items, setItems] = useState([]);
   useEffect(() => {
     const fn = (t) => {
-      setItems(prev => [...prev, t]);
-      setTimeout(() => setItems(prev => prev.filter(x => x.id !== t.id)), t.ms || 3000);
+      // v2.7.4: confirmations ("SMS sent", "Bruce is taking … out") vanish almost at once (1.2 s,
+      // never more than 2 s); warnings and errors stay long enough to read. At most 2 on screen.
+      const quick = t.kind !== 'error' && t.kind !== 'warn' && t.kind !== 'warning';
+      const life = quick ? Math.min(t.ms || 1200, 2000) : (t.ms || 4000);
+      t = { ...t, id: t.id + Math.random() };
+      setItems(prev => [...prev.slice(-1), t]);
+      setTimeout(() => setItems(prev => prev.filter(x => x.id !== t.id)), life);
     };
     toastListeners.add(fn);
     return () => toastListeners.delete(fn);
   }, []);
   return (
     <div className="safi-toasts">
-      {items.map(t => <div key={t.id} className={`safi-toast safi-toast--${t.kind}`}>{t.msg}</div>)}
+      {items.map(t => <div key={t.id} className={`safi-toast safi-toast--${t.kind}`} onClick={() => setItems(prev => prev.filter(x => x.id !== t.id))} title="Tap to close">{t.msg}</div>)}
     </div>
   );
 }
