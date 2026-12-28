@@ -1,15 +1,17 @@
-VAZI SAFI LMS v2.7.8  (everything from 2.7.6 / 2.7.7, which GitHub never finished building)
+VAZI SAFI LMS v2.8.0  (everything from 2.7.6 / 2.7.7 / 2.7.8, which GitHub never finished building)
 
 PUBLISH: one Terminal block publishes, waits for GitHub to build, then updates THIS Mac safely
 (data backed up first). Other laptops: Check for updates, with the badge on Synced.
 
 COPY: paste everything in this folder into Documents/Vazi Safi/Laundry Management System
-and choose Replace. SQL: none needed for 2.7.8.
+and choose Replace. SQL: none needed for 2.8.0.
 
-NEW IN 2.7.8 (includes 2.7.6 and 2.7.7)
+NEW IN 2.8.0 (includes 2.7.6, 2.7.7 and 2.7.8)
 - Receipt terms updated on every laptop (once): "Any concerns about your order must be raised within 7 days of collection/delivery. Claims made after 7 days will not be accepted. Items uncollected after 30 days are donated. Keep this receipt - required for collection. **T&Cs apply.**"
   Still editable in Settings → Receipt terms & conditions. If the terms were already reworded there
   (they mention "7 days"), they are left exactly as typed.
+- Build fix: GitHub now builds the Mac version on its Intel Mac machines (the Apple-chip queue kept
+  getting stuck). Windows and Mac still publish together. Updated the build tools (no more Node 20 warning).
 - Receipt terms: words between **double stars** print in bold (Settings → Receipt terms shows how).
   The new terms end with "T&Cs apply." in bold.
 - Free laundry bag for QR sign-ups: a client who signed up through a campaign with "Free laundry bag"
