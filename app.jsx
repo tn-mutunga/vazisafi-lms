@@ -123,7 +123,7 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
   "shopMpesaTill": "Lipa na M-Pesa Till: 000000",
   "shopBank": "Bank: Equity 0000-0000-0000 · Vazi Safi Ltd",
   "shopFooterMsg": "ASANTE — KARIBU TENA",
-  "shopTerms": "Items uncollected after 30 days are donated. Claims must be made within 24 hrs of collection. Keep this receipt — required for pickup. Asante sana!",
+  "shopTerms": "Concerns about missing, damaged or stained items must be raised within 7 days of collection/delivery. Claims made after 7 days will not be accepted. Items uncollected after 30 days are donated. Keep this receipt - required for pickup. Asante sana!",
   "ownerPin": "123456"
 }/*EDITMODE-END*/;
 
@@ -374,6 +374,20 @@ function App() {
     return () => { clearTimeout(first); clearInterval(t); };
   }, []);
   useAppEffect(() => { window.__safiSetView = setView; }, []);
+  // v2.7.6: new receipt terms (7-day claims window), set once for every laptop. A later edit in
+  // Settings → Receipt terms is kept. Waits 2 minutes so the opening sync has pulled settings first.
+  useAppEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        const st = window.SAFI_STORE.get().settings || {};
+        if (!st.termsV277) {
+          window.SAFI_STORE.setSetting('shopTerms', "Concerns about missing, damaged or stained items must be raised within 7 days of collection/delivery. Claims made after 7 days will not be accepted. Items uncollected after 30 days are donated. Keep this receipt - required for pickup. Asante sana!");
+          window.SAFI_STORE.setSetting('termsV277', true);
+        }
+      } catch (e) {}
+    }, 120000);
+    return () => clearTimeout(t);
+  }, []);
   useAppEffect(() => { window.__safiGoFrontDesk = () => { setRole('frontdesk'); setView('dashboard'); }; }, []);
   useAppEffect(() => { const f = () => { setRole('frontdesk'); setView('dashboard'); }; window.addEventListener('safi-signout', f); return () => window.removeEventListener('safi-signout', f); }, []);
   // Test hook: open an order's receipt (used for print-length checks).

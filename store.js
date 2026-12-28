@@ -871,10 +871,13 @@ window.SAFI_STORE = (() => {
           const svc = state.services.find(s => s.id === it.svc);
           return svc?.category === 'laundry';
         });
-        if (isFirstTime && state.settings?.firstTimeBagFree && hasLaundry) {
+        // v2.7.6: a QR campaign with "Free laundry bag" ticked (Karibu15 by default) gives the bag on
+        // the client's first order, whatever is on it, even if the shop-wide setting is off.
+        const qrBag = !!(cust && cust.source && window.SAFI_OFFER && window.SAFI_OFFER.freeBag(cust.source));
+        if (isFirstTime && ((state.settings?.firstTimeBagFree && hasLaundry) || qrBag)) {
           const bagSvc = state.settings.freeBagServiceId || 'laundry-bag';
           const hasBag = finalItems.some(i => i.svc === bagSvc && i.free);
-          if (!hasBag) finalItems.push({ svc: bagSvc, qty: 1, price: 0, free: true, note: 'Welcome gift — first laundry order' });
+          if (!hasBag) finalItems.push({ svc: bagSvc, qty: 1, price: 0, free: true, note: qrBag ? `Free laundry bag · ${window.SAFI_OFFER.nameOf(cust.source)} sign-up` : 'Welcome gift — first laundry order' });
         }
         // Rule 2: any order with a dry cleaning item gets a free DRY CLEANING BAG (always)
         const hasDryClean = finalItems.some(it => {
@@ -1561,6 +1564,8 @@ window.SAFI_OFFER = {
   // { pct, until, state: 'ok' | 'expired' | 'used' } for a customer with a welcome offer, else null.
   // Laundry-only offers (Karibu15) take the % off laundry lines only (not dry cleaning,
   // shoes or Express). Ticked per campaign in Settings; Karibu15 is laundry-only by default.
+  // Free laundry bag on the first order (ticked per campaign; Karibu15 by default, as on its posters).
+  freeBag(code) { const c = this.campaigns().find(x => x.code === code); return c ? (c.freeBag != null ? !!c.freeBag : code === 'karibu15') : code === 'karibu15'; },
   laundryOnly(code) { const c = this.campaigns().find(x => x.code === code); return c ? (c.laundryOnly != null ? !!c.laundryOnly : code === 'karibu15') : code === 'karibu15'; },
   isLaundryLine(it, services) { if (!it || it.svc === 'express') return false; const sv = (services || []).find(x => x.id === it.svc); return !!sv && sv.category === 'laundry'; },
   of(customer) {

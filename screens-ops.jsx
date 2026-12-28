@@ -202,7 +202,6 @@ function ActivityCounts() {
     ['Orders taken', D.orders.filter(o => isDay(o.in)).length, D.orders.filter(o => isMonth(o.in)).length],
     ['Receipts printed', count('receipt', isDay), count('receipt', isMonth)],
     ['Job cards printed', count('jobcard', isDay), count('jobcard', isMonth)],
-    ['Delivery notes printed', count('jobcard', isDay), count('jobcard', isMonth)],
   ];
   const monthName = new Date().toLocaleDateString('en-KE', { month: 'long' });
   // Orders with no receipt printed (any laptop). Old orders from before print logging can't be told apart, so only this month and last.
@@ -244,7 +243,7 @@ function ActivityCounts() {
           </table>
         </div>
       </Modal>
-      <p className="safi-cell-sub" style={{ margin: '10px 0 0' }}>Job card and delivery note print on one sheet, so their counts match. A receipt count far below orders taken means receipts are not being printed.</p>
+      <p className="safi-cell-sub" style={{ margin: '10px 0 0' }}>A receipt count far below orders taken means receipts are not being printed.</p>
     </Card>
   );
 }

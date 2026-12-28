@@ -171,15 +171,14 @@ function PriceModels({ money }) {
               const r = edit.rules[g] || { kind: 'tier' };
               return (
                 <div key={g} className="safi-pm__edit">
-                  <b>{g === 'student' ? 'Students' : g === 'normal' ? 'Normal clients' : 'Corporate · same in every model (M6, M7, Current…)'}</b>
-                  {g === 'corporate' && <p className="safi-cell-sub" style={{ margin: '0 0 6px' }}>For corporate clients without their own prices. To give one corporate client different prices: <b>Customers → Rates</b> on that client.</p>}
+                  <b>{g === 'student' ? 'Students' : g === 'normal' ? 'Normal clients' : 'Corporate'}</b>
                   <div className="safi-seg">
                     {g === 'corporate' && <button className={`safi-seg__btn ${r.kind === 'tier' ? 'is-active' : ''}`} onClick={() => setRule(g, { kind: 'tier' })}>Service price per kg</button>}
-                    <button className={`safi-seg__btn ${r.kind === 'perkg' ? 'is-active' : ''}`} onClick={() => setRule(g, { kind: 'perkg' })}>Per kg + minimum</button>
-                    <button className={`safi-seg__btn ${r.kind === 'block' ? 'is-active' : ''}`} onClick={() => setRule(g, { kind: 'block' })}>Standing charge</button>
+                    <button className={`safi-seg__btn ${r.kind === 'perkg' ? 'is-active' : ''}`} onClick={() => { const L = (((window.SAFI_STORE.get().services || []).find(x => x.id === 'wash-fold') || {}).tiers || {})[g] || 100; setRule(g, { kind: 'perkg', ...(r.rate == null || r.rate === '' ? { rate: L, min: r.min ?? 0 } : {}) }); }}>Per kg + minimum</button>
+                    <button className={`safi-seg__btn ${r.kind === 'block' ? 'is-active' : ''}`} onClick={() => { const L = (((window.SAFI_STORE.get().services || []).find(x => x.id === 'wash-fold') || {}).tiers || {})[g] || 100; setRule(g, { kind: 'block', ...(r.base == null || r.base === '' ? { base: L * 7, upTo: 7, extra: L } : {}) }); }}>Standing charge</button>
                   </div>
                   {r.kind === 'tier' ? (
-                    <p className="safi-cell-sub" style={{ margin: 0 }}>Corporate pays the Wash & Fold Corporate price per kg from the price list. A client with agreed rates (Customers → Rates) pays those instead.</p>
+                    <p className="safi-cell-sub" style={{ margin: 0 }}>KES {(((window.SAFI_STORE.get().services || []).find(x => x.id === 'wash-fold') || {}).tiers || {}).corporate || 0}/kg (price list)</p>
                   ) : r.kind === 'perkg' ? (
                     <div className="safi-form__row">
                       <label>KES per kg<input type="number" className="safi-input safi-mono" value={r.rate ?? ''} onChange={e => setRule(g, { rate: e.target.value })}/></label>

@@ -1514,6 +1514,10 @@ function QrSignupCard() {
                   <input type="checkbox" checked={c.laundryOnly != null ? !!c.laundryOnly : c.code === 'karibu15'} onChange={e => patch(c.code, { laundryOnly: e.target.checked })}/><span/>
                   <span className="safi-cell-sub">Laundry items only</span>
                 </label>
+                <label className="safi-toggle" style={{ margin: 0, alignSelf: 'flex-end', gap: 8 }} title="Add a free laundry bag (KES 0) to the client's first order">
+                  <input type="checkbox" checked={c.freeBag != null ? !!c.freeBag : c.code === 'karibu15'} onChange={e => patch(c.code, { freeBag: e.target.checked })}/><span/>
+                  <span className="safi-cell-sub">Free laundry bag</span>
+                </label>
               </div>
               <div className="safi-cell-sub safi-mono" style={{ marginTop: 8, wordBreak: 'break-all' }}>{base ? linkOf(c) : 'Paste the sign-up page address above to get the QR code'}</div>
               {base && <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>

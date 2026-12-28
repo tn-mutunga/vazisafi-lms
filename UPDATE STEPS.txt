@@ -1,12 +1,32 @@
-VAZI SAFI LMS v2.7.5
+VAZI SAFI LMS v2.7.6
 
 PUBLISH: one Terminal block publishes, waits for GitHub to build, then updates THIS Mac safely
 (data backed up first). Other laptops: Check for updates, with the badge on Synced.
-Never choose "This laptop is correct" on a laptop that has been reset or reinstalled.
 
 COPY: paste everything in this folder into Documents/Vazi Safi/Laundry Management System
-and choose Replace. SQL: none needed for 2.7.5 (run 21_dispatch_slots.sql first if 2.7.4's SQL
-was skipped).
+and choose Replace. SQL: none needed for 2.7.6.
+
+NEW IN 2.7.6
+- Receipt terms updated on every laptop (once): "Concerns about missing, damaged or stained items must be raised within 7 days of collection/delivery. Claims made after 7 days will not be accepted. Items uncollected after 30 days are donated. Keep this receipt - required for pickup. Asante sana!"
+  Still editable in Settings → Receipt terms & conditions (your edit is kept afterwards).
+- Free laundry bag for QR sign-ups: a client who signed up through a campaign with "Free laundry bag"
+  ticked (Settings → QR sign-up; Karibu15 is ticked by default, as on its posters) gets a Laundry Bag at
+  KES 0 added automatically to their FIRST order, whatever is on it, even if the shop-wide first-time
+  bag setting is off. New Order shows "Karibu15 sign-up: a FREE laundry bag is added…"; the receipt
+  line reads "Free laundry bag · Karibu15 sign-up".
+- Job card: the paper delivery note at the bottom is gone (riders are tracked by the Hand-over record
+  and the Riders page). The page and button are now just "Job card"; "Delivery notes printed" is
+  removed from Orders & printing. Old note numbers on earlier orders still show.
+
+- Agreed rates (Customers → Rates): the first Wash & Fold tab has a "KES per kg for this client" box.
+  Type e.g. 200 and the tab reads "Per kg (KES 200/kg)" and stays there; Save and that client pays
+  200/kg. Leave it blank for the Corporate list.
+- Corporate Wash & Fold (Pricing → Edit model) and a client's Rates: picking "Per kg + minimum" or
+  "Standing charge" now fills in starting figures (e.g. 700 up to 7 kg, +100/kg) to edit; Save and
+  new orders use them at once. The Corporate heading in the model editor is just "Corporate".
+- Agreed rates: "Extra items for this client": add items not in the price list (e.g. Overall,
+  Uniform set) with unit (piece / kg / pair / set) and price. In New Order, when that client is
+  picked, each one appears as its own orange button at the start of the services ("Agreed for …").
 
 NEW IN 2.7.5
 - Item types now have a Student, Normal and Corporate price (Management → Pricing → edit a service

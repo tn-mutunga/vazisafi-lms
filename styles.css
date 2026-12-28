@@ -3854,3 +3854,9 @@ button.safi-syncpill:hover{filter:brightness(.97)}
 .safi-crates__row{display:grid;grid-template-columns:1.4fr .8fr 120px 110px;gap:10px;align-items:center;padding:8px 12px}
 .safi-crates__row input{padding:6px 8px}
 .safi-crates__row--sub{background:var(--gray-soft);padding-left:28px;font-size:13px}
+
+/* Agreed extra items (v2.7.6) */
+.safi-crates__x{display:grid;grid-template-columns:1.6fr 1fr 110px auto;gap:8px;align-items:center;margin-bottom:6px}
+.safi-crates__x input,.safi-crates__x select{padding:7px 9px}
+.safi-svc-tile--agreed{border-color:#f3cf8f!important;background:linear-gradient(180deg,#fff8ee,#fff)!important}
+.safi-svc-tile--agreed .safi-svc-tile__sub{color:#b45309}

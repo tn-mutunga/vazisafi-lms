@@ -289,7 +289,8 @@ function NewOrder({ setView, setActiveOrderId, lang, money, shop }) {
     if (isWelcomeOrder && !offer.laundryOnly) { if (discountPct < offer.pct) { setDiscountPct(offer.pct); wcApplied.current = true; } }
     else if (wcApplied.current) { wcApplied.current = false; if (!codeId && !isLoyaltyOrder) setDiscountPct(0); }
   }, [customerId, isWelcomeOrder]);
-  const freeBagEnabled = D.settings?.firstTimeBagFree;
+  const qrBag = !!(customer && customer.source && window.SAFI_OFFER && window.SAFI_OFFER.freeBag(customer.source));
+  const freeBagEnabled = D.settings?.firstTimeBagFree || qrBag;
 
   useEffectFD(() => { if (customer) setGroup(customer.group); }, [customerId]);
 
@@ -468,7 +469,7 @@ function NewOrder({ setView, setActiveOrderId, lang, money, shop }) {
             <b>🎁 FIRST-TIME CUSTOMER · {customer.name}</b>
             <p>
               {freeBagEnabled
-                ? 'A complimentary laundry bag will be auto-added to this order. Mention the welcome gift when handing over.'
+                ? (qrBag ? `${window.SAFI_OFFER.nameOf(customer.source)} sign-up: a FREE laundry bag is added to this order automatically. Hand it over with the order.` : 'A complimentary laundry bag will be auto-added to this order. Mention the welcome gift when handing over.')
                 : 'New to Vazi Safi! Greet warmly and explain how the process works.'}
             </p>
           </div>
@@ -523,6 +524,14 @@ function NewOrder({ setView, setActiveOrderId, lang, money, shop }) {
             )}
             <div className="safi-items-stage">
             <div className={`safi-svc-grid ${tilesVisible ? '' : 'is-behind'}`} aria-hidden={!tilesVisible}>
+              {(((customer && window.SAFI_PRICING.clientRates(customer.id)) || {}).extra || []).map(x => (
+                <button key={'x:' + x.name} className="safi-svc-tile safi-svc-tile--agreed" onClick={() => setItems([...items, { svc: 'other', subtype: x.name, unit: x.unit || 'piece', qty: 1, customPrice: Number(x.price) || 0, note: 'Agreed item' }])}>
+                  <span className="safi-svc-tile__ico"><Icon name="tag" size={20}/></span>
+                  <span className="safi-svc-tile__lbl">{x.name}</span>
+                  <span className="safi-svc-tile__price">{money(x.price)} / {x.unit || 'piece'}</span>
+                  <span className="safi-svc-tile__sub">Agreed for {String(customer.name).split(' ')[0]}</span>
+                </button>
+              ))}
               {D.services.map(s => (
                 <button key={s.id} className="safi-svc-tile" onClick={() => {
                   if (s.id === 'express') {
@@ -750,7 +759,7 @@ function NewOrder({ setView, setActiveOrderId, lang, money, shop }) {
           items={(() => {
             const bag = D.settings?.freeBagServiceId || 'laundry-bag';
             const hasLaundry = items.some(it => D.services.find(s => s.id === it.svc)?.category === 'laundry');
-            return isFirstTime && freeBagEnabled && hasLaundry && !items.some(i => i.svc === bag && i.free)
+            return isFirstTime && freeBagEnabled && (hasLaundry || qrBag) && !items.some(i => i.svc === bag && i.free)
               ? [...items, { svc: bag, qty: 1, free: true, subtype: 'Free welcome bag', customPrice: 0 }]
               : items;
           })()} subtotal={subtotal} discount={discount} discountPct={discountPct}
@@ -961,12 +970,18 @@ function ClientRatesModal({ customer, onClose }) {
   const P = window.SAFI_PRICING;
   const cur = P.clientRates(customer.id) || {};
   const wf0 = cur.wf || null;
-  const [wfKind, setWfKind] = useStateFD(wf0 ? (wf0.base != null ? 'block' : 'perkg') : 'list');
+  // First tab: a plain per-kg price for this client (blank = the Corporate list). It stays on this tab.
+  const plain = wf0 && wf0.base == null && wf0.rate != null && !Number(wf0.min);
+  const [wfKind, setWfKind] = useStateFD(wf0 ? (wf0.base != null ? 'block' : plain ? 'list' : 'perkg') : 'list');
+  const [listRate, setListRate] = useStateFD(plain ? String(wf0.rate) : '');
   const [wf, setWf] = useStateFD(wf0 || {});
   const [svc, setSvc] = useStateFD({ ...(cur.svc || {}) });
   const [sub, setSub] = useStateFD({ ...(cur.sub || {}) });
   const [note, setNote] = useStateFD(cur.note || '');
   const [open, setOpen] = useStateFD({});
+  // v2.7.6: items only this client has (e.g. Overall, Uniform set): name, unit, price.
+  const [extra, setExtra] = useStateFD((cur.extra || []).map(x => ({ ...x })));
+  const [nx, setNx] = useStateFD({ name: '', unit: 'piece', price: '' });
   const skip = new Set(['express', 'dc-express', 'delivery', 'other', 'wash-fold', 'laundry-bag']);
   const list = (D.services || []).filter(x => !skip.has(x.id));
   const wfSvc = (D.services || []).find(x => x.id === 'wash-fold');
@@ -978,8 +993,10 @@ function ClientRatesModal({ customer, onClose }) {
     const now = Date.now();
     if (clear) all[customer.id] = { deleted: true, u: now };
     else {
-      const w = wfKind === 'perkg' ? { rate: Number(wf.rate) || 0, min: Number(wf.min) || 0 } : wfKind === 'block' ? { base: Number(wf.base) || 0, upTo: Number(wf.upTo) || 0, extra: Number(wf.extra) || 0 } : null;
-      all[customer.id] = { u: now, wf: w, svc: clean(svc), sub: clean(sub), note: note.trim() };
+      const w = wfKind === 'list' ? (Number(listRate) > 0 ? { rate: Number(listRate), min: 0 } : null) : wfKind === 'perkg' ? { rate: Number(wf.rate) || 0, min: Number(wf.min) || 0 } : wfKind === 'block' ? { base: Number(wf.base) || 0, upTo: Number(wf.upTo) || 0, extra: Number(wf.extra) || 0 } : null;
+      const ex = extra.filter(x => String(x.name || '').trim() && Number(x.price) > 0).map(x => ({ name: String(x.name).trim(), unit: x.unit || 'piece', price: Number(x.price) }));
+      if (nx.name.trim() && Number(nx.price) > 0) ex.push({ name: nx.name.trim(), unit: nx.unit, price: Number(nx.price) });
+      all[customer.id] = { u: now, wf: w, svc: clean(svc), sub: clean(sub), extra: ex, note: note.trim() };
     }
     window.SAFI_STORE.setSetting('clientRates', all);
     try { window.SAFI_STORE.audit('pricing.client', customer.id, clear ? `${customer.name}: agreed rates removed` : `${customer.name}: agreed rates saved`); } catch (e) {}
@@ -1000,10 +1017,14 @@ function ClientRatesModal({ customer, onClose }) {
         <div className="safi-pm__edit">
           <b>Wash & Fold</b>
           <div className="safi-seg">
-            <button className={`safi-seg__btn ${wfKind === 'list' ? 'is-active' : ''}`} onClick={() => setWfKind('list')}>Corporate list ({listWf})</button>
-            <button className={`safi-seg__btn ${wfKind === 'perkg' ? 'is-active' : ''}`} onClick={() => setWfKind('perkg')}>Per kg + minimum</button>
-            <button className={`safi-seg__btn ${wfKind === 'block' ? 'is-active' : ''}`} onClick={() => setWfKind('block')}>Standing charge</button>
+            <button className={`safi-seg__btn ${wfKind === 'list' ? 'is-active' : ''}`} onClick={() => setWfKind('list')}>{Number(listRate) > 0 ? `Per kg (KES ${Number(listRate).toLocaleString('en-KE')}/kg)` : `Corporate list (${listWf})`}</button>
+            <button className={`safi-seg__btn ${wfKind === 'perkg' ? 'is-active' : ''}`} onClick={() => { const L = (wfSvc && wfSvc.tiers && wfSvc.tiers.corporate) || 100; setWfKind('perkg'); if (wf.rate == null || wf.rate === '') setWf({ ...wf, rate: L, min: wf.min ?? 0 }); }}>Per kg + minimum</button>
+            <button className={`safi-seg__btn ${wfKind === 'block' ? 'is-active' : ''}`} onClick={() => { const L = (wfSvc && wfSvc.tiers && wfSvc.tiers.corporate) || 100; setWfKind('block'); if (wf.base == null || wf.base === '') setWf({ ...wf, base: L * 7, upTo: 7, extra: L }); }}>Standing charge</button>
           </div>
+          {wfKind === 'list' && <div className="safi-form__row">
+            <label>KES per kg for this client (blank = Corporate list)<input type="number" className="safi-input safi-mono" placeholder={String((wfSvc && wfSvc.tiers && wfSvc.tiers.corporate) || '')} value={listRate} onChange={e => setListRate(e.target.value)}/></label>
+            <span/>
+          </div>}
           {wfKind === 'perkg' && <div className="safi-form__row">
             <label>KES per kg<input type="number" className="safi-input safi-mono" value={wf.rate ?? ''} onChange={e => setWf({ ...wf, rate: e.target.value })}/></label>
             <label>Minimum (0 = none)<input type="number" className="safi-input safi-mono" value={wf.min ?? ''} onChange={e => setWf({ ...wf, min: e.target.value })}/></label>
@@ -1035,6 +1056,29 @@ function ClientRatesModal({ customer, onClose }) {
               </div>
             );
           })}
+        </div>
+        <div className="safi-pm__edit">
+          <b>Extra items for this client</b>
+          <p className="safi-cell-sub" style={{ margin: '0 0 6px' }}>Things not in the price list (e.g. Overall, Uniform set, Chef jacket). They show as their own buttons in New Order when this client is picked.</p>
+          {extra.map((x, i) => (
+            <div key={i} className="safi-crates__x">
+              <input className="safi-input" value={x.name} placeholder="Item name" onChange={e => { const n = [...extra]; n[i] = { ...x, name: e.target.value }; setExtra(n); }}/>
+              <select className="safi-input" value={x.unit || 'piece'} onChange={e => { const n = [...extra]; n[i] = { ...x, unit: e.target.value }; setExtra(n); }}>
+                <option value="piece">per piece</option><option value="kg">per kg</option><option value="pair">per pair</option><option value="set">per set</option>
+              </select>
+              <input type="number" className="safi-input safi-mono" value={x.price} placeholder="KES" onChange={e => { const n = [...extra]; n[i] = { ...x, price: e.target.value }; setExtra(n); }}/>
+              <button className="safi-items__del" onClick={() => setExtra(extra.filter((_, j) => j !== i))} title="Remove">×</button>
+            </div>
+          ))}
+          <div className="safi-crates__x">
+            <input className="safi-input" value={nx.name} placeholder="New item, e.g. Overall" onChange={e => setNx({ ...nx, name: e.target.value })}/>
+            <select className="safi-input" value={nx.unit} onChange={e => setNx({ ...nx, unit: e.target.value })}>
+              <option value="piece">per piece</option><option value="kg">per kg</option><option value="pair">per pair</option><option value="set">per set</option>
+            </select>
+            <input type="number" className="safi-input safi-mono" value={nx.price} placeholder="KES" onChange={e => setNx({ ...nx, price: e.target.value })}
+              onKeyDown={e => { if (e.key === 'Enter' && nx.name.trim() && Number(nx.price) > 0) { e.preventDefault(); e.stopPropagation(); setExtra([...extra, { ...nx }]); setNx({ name: '', unit: 'piece', price: '' }); } }}/>
+            <Button kind="secondary" size="sm" icon="plus" onClick={() => { if (!nx.name.trim() || !(Number(nx.price) > 0)) { toast('Item name and price', 'error'); return; } setExtra([...extra, { ...nx }]); setNx({ name: '', unit: 'piece', price: '' }); }}>Add</Button>
+          </div>
         </div>
         <label>Note (optional)<input className="safi-input" value={note} placeholder="e.g. Agreed with the manager, Dec 2026 · reviewed every 6 months" onChange={e => setNote(e.target.value)}/></label>
       </div>
@@ -3293,7 +3337,7 @@ function Receipt({ orderId, setView, lang, money, shop }) {
         right={<>
           <Button kind="ghost" onClick={() => setView('order-detail')}><Icon name="arrow-l" size={14}/> Back</Button>
           <ReceiptPrintButton D={D} o={o} lang={lang}/>
-          <Button kind="primary" icon="card" onClick={() => setView('job-card')}>Job card &amp; delivery note →</Button>
+          <Button kind="primary" icon="card" onClick={() => setView('job-card')}>Job card →</Button>
         </>}
       />
 

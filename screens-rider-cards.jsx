@@ -163,34 +163,32 @@ function JobCardSheet({ orderId, setView, shop, lang }) {
   const order = D.orders.find(o => o.id === orderId) || D.orders[0];
   if (!order) return <Topbar title="Job card" subtitle="No order selected."/>;
 
-  const card = window.SAFI_STORE.getCardForOrder(order.id)
-    || window.SAFI_STORE.issueDeliveryCard(order.id);
+  // v2.7.6: the paper delivery note is gone (riders are tracked by the hand-over record), so no
+  // new note numbers are issued. Orders that already had one keep showing its number.
+  const card = window.SAFI_STORE.getCardForOrder(order.id) || null;
   // Paper size is per laptop: the shop's thermal printer uses the 80mm roll.
   const [paper, setPaper] = useStateDC('80') /* always opens on the 80mm roll; A4 only for this one print */;
   const pick = (p) => setPaper(p);
   // Job card: up to 10 prints (plus any Management allows). Delivery note: once only (it is the rider's cash record).
   const jcUsed = window.SAFI_STORE.printCount('jobcard', order.id);
   const jcMax = window.SAFI_STORE.printsAllowed('jobcard', order.id);
-  const dnDone = window.SAFI_STORE.printCount('delivery', order.id) >= window.SAFI_STORE.printsAllowed('delivery', order.id);
 
   return (
     <>
       <Topbar
-        title="Job card & delivery note"
-        subtitle={paper === '80' ? '80mm roll: job card first, cut at the line, then the delivery note. Job card stays with the garments, delivery note goes with the rider.' : 'One A4 sheet, tear along the dashed line. Job card stays with the garments, delivery note goes with the rider.'}
+        title="Job card"
+        subtitle="Stays with the garments through the shop."
         right={<>
           <div className="safi-seg">{[['80', '80mm roll'], ['a4', 'A4 sheet']].map(([k, l]) => <button key={k} className={`safi-seg__btn ${paper === k ? 'is-active' : ''}`} onClick={() => pick(k)}>{l}</button>)}</div>
           <Button kind="ghost" onClick={() => setView('receipt')}>← Receipt</Button>
           <Button kind="ghost" onClick={() => setView('order-detail')}>Order</Button>
           {jcUsed >= jcMax
             ? <Button kind="ghost" icon="lock" onClick={() => toast(`The job card has been printed ${jcUsed} times, the maximum. Management can allow more on the order page (Print permissions).`, 'error')}>Printed {jcUsed} of {jcMax}</Button>
-            : <Button kind="primary" icon="print" onClick={() => { window.SAFI_STORE.logPrint('jobcard', order.id); if (!dnDone) window.SAFI_STORE.logPrint('delivery', order.id); if (paper === '80') window.fitRollPages(); else { const o = document.getElementById('safi-roll-pages'); if (o) o.remove(); } window.print(); }}>Print {jcUsed ? `(${jcUsed + 1} of ${jcMax})` : ''}</Button>}
+            : <Button kind="primary" icon="print" onClick={() => { window.SAFI_STORE.logPrint('jobcard', order.id); if (paper === '80') window.fitRollPages(); else { const o = document.getElementById('safi-roll-pages'); if (o) o.remove(); } window.print(); }}>Print {jcUsed ? `(${jcUsed + 1} of ${jcMax})` : ''}</Button>}
         </>}
       />
       <div className={`safi-jcsheet ${paper === '80' ? 'safi-jcsheet--roll' : ''}`} id="safi-print-area">
         <JobCard order={order} card={card} D={D} shop={shop}/>
-        {!dnDone && <div className="safi-tear"><span>{paper === '80' ? '✂ cut here' : 'tear here'}</span></div>}
-        {!dnDone ? <DeliveryNote order={order} card={card} D={D} shop={shop}/> : <p className="safi-cell-sub safi-noprint" style={{ textAlign: 'center', marginTop: 12 }}>Delivery note already printed once. This copy is the job card only.</p>}
       </div>
     </>
   );
