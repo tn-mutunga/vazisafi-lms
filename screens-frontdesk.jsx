@@ -3472,7 +3472,9 @@ function Receipt({ orderId, setView, lang, money, shop }) {
           )}
 
           <p className="safi-receipt__terms">
-            {shop?.terms || 'Items uncollected after 30 days are donated. Claims must be made within 24 hrs of collection. Keep this receipt — required for pickup. Asante sana!'}
+            {/* v2.7.7: words between **double stars** in Settings print in bold (e.g. **T&Cs apply.**) */}
+            {String(shop?.terms || 'Any concerns about your order must be raised within 7 days of collection/delivery. Claims made after 7 days will not be accepted. Items uncollected after 30 days are donated. Keep this receipt - required for collection. **T&Cs apply.**')
+              .split(/(\*\*[^*]+\*\*)/g).map((part, i) => /^\*\*[^*]+\*\*$/.test(part) ? <b key={i}>{part.slice(2, -2)}</b> : part)}
           </p>
 
           {(D.settings?.ownerPhone || D.settings?.payTo) && (

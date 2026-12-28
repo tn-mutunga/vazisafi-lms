@@ -224,6 +224,7 @@ function SettingsScreen({ lang, shop, setShop }) {
           <label>Receipt footer message <input className="safi-input" defaultValue={shop.footerMsg} onBlur={e => setT('shopFooterMsg', e.target.value)} placeholder="ASANTE — KARIBU TENA"/></label>
           <label>Receipt terms & conditions
             <textarea className="safi-textarea" defaultValue={shop.terms} onBlur={e => setT('shopTerms', e.target.value)} placeholder="Items uncollected after 30 days are donated…" style={{ minHeight: 80 }}/>
+            <span className="safi-hint">Put **double stars** around words to print them in bold, e.g. **T&amp;Cs apply.**</span>
           </label>
           <p className="safi-hint">Changes save when you click out of each field.</p>
         </div>

@@ -1,14 +1,17 @@
-VAZI SAFI LMS v2.7.7  (same as the 2.7.6 that GitHub never finished building, with the final receipt wording)
+VAZI SAFI LMS v2.7.8  (everything from 2.7.6 / 2.7.7, which GitHub never finished building)
 
 PUBLISH: one Terminal block publishes, waits for GitHub to build, then updates THIS Mac safely
 (data backed up first). Other laptops: Check for updates, with the badge on Synced.
 
 COPY: paste everything in this folder into Documents/Vazi Safi/Laundry Management System
-and choose Replace. SQL: none needed for 2.7.7.
+and choose Replace. SQL: none needed for 2.7.8.
 
-NEW IN 2.7.7 (and 2.7.6)
-- Receipt terms updated on every laptop (once): "Any concerns about your order must be raised within 7 days of collection/delivery. Claims made after 7 days will not be accepted. Items uncollected after 30 days are donated. Keep this receipt - required for collection. Asante sana!"
-  Still editable in Settings → Receipt terms & conditions (your edit is kept afterwards).
+NEW IN 2.7.8 (includes 2.7.6 and 2.7.7)
+- Receipt terms updated on every laptop (once): "Any concerns about your order must be raised within 7 days of collection/delivery. Claims made after 7 days will not be accepted. Items uncollected after 30 days are donated. Keep this receipt - required for collection. **T&Cs apply.**"
+  Still editable in Settings → Receipt terms & conditions. If the terms were already reworded there
+  (they mention "7 days"), they are left exactly as typed.
+- Receipt terms: words between **double stars** print in bold (Settings → Receipt terms shows how).
+  The new terms end with "T&Cs apply." in bold.
 - Free laundry bag for QR sign-ups: a client who signed up through a campaign with "Free laundry bag"
   ticked (Settings → QR sign-up; Karibu15 is ticked by default, as on its posters) gets a Laundry Bag at
   KES 0 added automatically to their FIRST order, whatever is on it, even if the shop-wide first-time
