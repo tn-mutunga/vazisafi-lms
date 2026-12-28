@@ -123,7 +123,7 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
   "shopMpesaTill": "Lipa na M-Pesa Till: 000000",
   "shopBank": "Bank: Equity 0000-0000-0000 · Vazi Safi Ltd",
   "shopFooterMsg": "ASANTE — KARIBU TENA",
-  "shopTerms": "Concerns about missing, damaged or stained items must be raised within 7 days of collection/delivery. Claims made after 7 days will not be accepted. Items uncollected after 30 days are donated. Keep this receipt - required for pickup. Asante sana!",
+  "shopTerms": "Any concerns about your order must be raised within 7 days of collection/delivery. Claims made after 7 days will not be accepted. Items uncollected after 30 days are donated. Keep this receipt - required for collection. Asante sana!",
   "ownerPin": "123456"
 }/*EDITMODE-END*/;
 
@@ -381,7 +381,7 @@ function App() {
       try {
         const st = window.SAFI_STORE.get().settings || {};
         if (!st.termsV277) {
-          window.SAFI_STORE.setSetting('shopTerms', "Concerns about missing, damaged or stained items must be raised within 7 days of collection/delivery. Claims made after 7 days will not be accepted. Items uncollected after 30 days are donated. Keep this receipt - required for pickup. Asante sana!");
+          window.SAFI_STORE.setSetting('shopTerms', "Any concerns about your order must be raised within 7 days of collection/delivery. Claims made after 7 days will not be accepted. Items uncollected after 30 days are donated. Keep this receipt - required for collection. Asante sana!");
           window.SAFI_STORE.setSetting('termsV277', true);
         }
       } catch (e) {}
