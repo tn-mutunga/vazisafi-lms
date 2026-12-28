@@ -219,6 +219,9 @@ function CollectionReminders({ D, money, setView, collectedOrdersToday, collecte
 function NewOrder({ setView, setActiveOrderId, lang, money, shop }) {
   const D = useStore();
   const [customerId, setCustomerId] = useStateFD('');
+  // v2.7.5: prices on this screen use this client's agreed rates (if any).
+  window.SAFI_PRICING.setClient(customerId);
+  useEffectFD(() => () => window.SAFI_PRICING.setClient(''), []);
   const [group, setGroup] = useStateFD('normal');
   const [items, setItems] = useStateFD([]);
   // Items & services shows either the service buttons or the order's lines, in the same space.
@@ -542,7 +545,7 @@ function NewOrder({ setView, setActiveOrderId, lang, money, shop }) {
                 }}>
                   <span className="safi-svc-tile__ico"><Icon name={s.id === 'wash-piece' ? 'washpiece' : s.icon} size={20}/></span>
                   <span className="safi-svc-tile__lbl">{s.id === 'wash-piece' ? 'Wash & Fold (per piece)' : (s.tileName || s.name)}</span>
-                  <span className="safi-svc-tile__price">{s.id === 'other' ? 'Any item · kg or pieces' : s.id === 'delivery' ? 'Price set by attendant' : s.id === 'express' ? `${expressPct}% of order value` : s.id === 'dc-express' ? `${dcExpressPct}% of dry cleaning value` : s.tellerPrice ? 'Price set by attendant' : P.ruleFor(s, effGroup) ? P.describe(P.ruleFor(s, effGroup)) : <>{money(s.tiers[effGroup])} / {s.unit}</>}</span>
+                  <span className="safi-svc-tile__price">{s.id === 'other' ? 'Any item · kg or pieces' : s.id === 'delivery' ? 'Price set by attendant' : s.id === 'express' ? `${expressPct}% of order value` : s.id === 'dc-express' ? `${dcExpressPct}% of dry cleaning value` : s.tellerPrice ? 'Price set by attendant' : P.ruleFor(s, effGroup) ? P.describe(P.ruleFor(s, effGroup)) : <>{money(P.unitPrice(s, effGroup))} / {s.unit}</>}</span>
                   {s.subtypes && s.subtypes.length > 0 && <span className="safi-svc-tile__sub">Pick from {s.subtypes.length} types →</span>}
                 </button>
               ))}
@@ -564,7 +567,7 @@ function NewOrder({ setView, setActiveOrderId, lang, money, shop }) {
                 const isOther = it.svc === 'other';
                 const isTrip = it.svc === 'delivery';
                 const qsvc = it.unit ? { unit: it.unit } : svc;
-                const unit = it.customPrice ?? (svc?.tiers[effGroup] || 0);
+                const unit = it.customPrice ?? P.unitPrice(svc, effGroup);
                 const rule = it.customPrice == null ? P.ruleFor(svc, effGroup) : null;
                 const upd = patch => { const n = [...items]; n[i] = { ...n[i], ...patch }; setItems(n); };
                 return (
@@ -649,6 +652,7 @@ function NewOrder({ setView, setActiveOrderId, lang, money, shop }) {
         <div className="safi-stack safi-summary-rail">
           <Card title="Summary" className="safi-sticky">
             <div className="safi-sum">
+              {customer && window.SAFI_PRICING.clientRates(customer.id) && <div className="safi-sum__row"><span className="safi-agreed">Agreed rates</span><span className="safi-cell-sub">{customer.name}'s contract prices</span></div>}
               <div className="safi-sum__row"><span>{t('subtotal', lang)}</span><span className="safi-mono">{money(subtotal)}</span></div>
               <div className="safi-sum__row">
                 <span>{t('discount', lang)}</span>
@@ -914,7 +918,7 @@ function safiPrintInvoice({ items, customer, effGroup, services, subtotal, disco
     const s = services.find(x => x.id === l.svc) || {};
     const unitName = (l.unit || s.unit) === 'piece' ? 'pc' : (l.unit || s.unit || '');
     const rule = l.customPrice == null && PR.ruleFor ? PR.ruleFor(s, effGroup) : null;
-    const unit = rule ? PR.describe(rule) : K(l.customPrice ?? (s.tiers ? s.tiers[effGroup] : 0));
+    const unit = rule ? PR.describe(rule) : K(l.customPrice ?? PR.unitPrice(s, effGroup));
     const name = l.subtype ? (/^other$/i.test(s.id || '') || /^other$/i.test(s.name || '') ? l.subtype : `${s.name || ''} · ${l.subtype}`) : (s.name || l.svc);
     return `<tr><td>${esc(name)}${l.free ? ' <small>(free)</small>' : ''}</td><td class="n">${esc(l.qty)} ${esc(unitName)}</td><td class="n">${esc(unit)}</td><td class="n">${K(PR.line(s, l.qty, effGroup, l.customPrice))}</td></tr>`;
   }).join('');
@@ -948,6 +952,96 @@ ${payLines ? `<div class="pay"><b>How to pay</b><br>${payLines}${settings.payToN
   safiSavePdf(html, fname);
 }
 
+
+// ─── Agreed rates for one corporate client (v2.7.5, Management) ───────────
+// Stored in synced settings.clientRates[customerId]; merged per client (newest wins).
+// Anything left blank uses the Corporate price list.
+function ClientRatesModal({ customer, onClose }) {
+  const D = useStore();
+  const P = window.SAFI_PRICING;
+  const cur = P.clientRates(customer.id) || {};
+  const wf0 = cur.wf || null;
+  const [wfKind, setWfKind] = useStateFD(wf0 ? (wf0.base != null ? 'block' : 'perkg') : 'list');
+  const [wf, setWf] = useStateFD(wf0 || {});
+  const [svc, setSvc] = useStateFD({ ...(cur.svc || {}) });
+  const [sub, setSub] = useStateFD({ ...(cur.sub || {}) });
+  const [note, setNote] = useStateFD(cur.note || '');
+  const [open, setOpen] = useStateFD({});
+  const skip = new Set(['express', 'dc-express', 'delivery', 'other', 'wash-fold', 'laundry-bag']);
+  const list = (D.services || []).filter(x => !skip.has(x.id));
+  const wfSvc = (D.services || []).find(x => x.id === 'wash-fold');
+  const corpRule = P.corporateRule();
+  const listWf = corpRule ? P.describe(corpRule) : `KES ${(wfSvc && wfSvc.tiers && wfSvc.tiers.corporate) || 0}/kg`;
+  const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v != null && !isNaN(Number(v))).map(([k, v]) => [k, Number(v)]));
+  function save(clear) {
+    const all = { ...((D.settings || {}).clientRates || {}) };
+    const now = Date.now();
+    if (clear) all[customer.id] = { deleted: true, u: now };
+    else {
+      const w = wfKind === 'perkg' ? { rate: Number(wf.rate) || 0, min: Number(wf.min) || 0 } : wfKind === 'block' ? { base: Number(wf.base) || 0, upTo: Number(wf.upTo) || 0, extra: Number(wf.extra) || 0 } : null;
+      all[customer.id] = { u: now, wf: w, svc: clean(svc), sub: clean(sub), note: note.trim() };
+    }
+    window.SAFI_STORE.setSetting('clientRates', all);
+    try { window.SAFI_STORE.audit('pricing.client', customer.id, clear ? `${customer.name}: agreed rates removed` : `${customer.name}: agreed rates saved`); } catch (e) {}
+    toast(clear ? 'Agreed rates removed' : 'Agreed rates saved');
+    onClose();
+  }
+  const subsOf = (x) => (x.subtypes || []).map(t => typeof t === 'string' ? { name: t } : t).filter(t => !/^other$/i.test(t.name || ''));
+  return (
+    <Modal open onClose={onClose} title={`Agreed rates · ${customer.name}`} width={720}
+      footer={<>
+        {P.clientRates(customer.id) && <Button kind="ghost" onClick={() => save(true)}>Remove all</Button>}
+        <span style={{ flex: 1 }}/>
+        <Button kind="ghost" onClick={onClose}>Cancel</Button>
+        <Button kind="primary" icon="check" onClick={() => save(false)}>Save rates</Button>
+      </>}>
+      <div className="safi-form">
+        <p className="safi-cell-sub" style={{ marginTop: 0 }}>Prices agreed with this client. Leave a box blank to use the Corporate price list (shown greyed). New orders use these at once on every laptop; orders already taken keep their price.</p>
+        <div className="safi-pm__edit">
+          <b>Wash & Fold</b>
+          <div className="safi-seg">
+            <button className={`safi-seg__btn ${wfKind === 'list' ? 'is-active' : ''}`} onClick={() => setWfKind('list')}>Corporate list ({listWf})</button>
+            <button className={`safi-seg__btn ${wfKind === 'perkg' ? 'is-active' : ''}`} onClick={() => setWfKind('perkg')}>Per kg + minimum</button>
+            <button className={`safi-seg__btn ${wfKind === 'block' ? 'is-active' : ''}`} onClick={() => setWfKind('block')}>Standing charge</button>
+          </div>
+          {wfKind === 'perkg' && <div className="safi-form__row">
+            <label>KES per kg<input type="number" className="safi-input safi-mono" value={wf.rate ?? ''} onChange={e => setWf({ ...wf, rate: e.target.value })}/></label>
+            <label>Minimum (0 = none)<input type="number" className="safi-input safi-mono" value={wf.min ?? ''} onChange={e => setWf({ ...wf, min: e.target.value })}/></label>
+          </div>}
+          {wfKind === 'block' && <div className="safi-form__row">
+            <label>Charge (KES)<input type="number" className="safi-input safi-mono" value={wf.base ?? ''} onChange={e => setWf({ ...wf, base: e.target.value })}/></label>
+            <label>Up to (kg)<input type="number" className="safi-input safi-mono" value={wf.upTo ?? ''} onChange={e => setWf({ ...wf, upTo: e.target.value })}/></label>
+            <label>Extra per kg<input type="number" className="safi-input safi-mono" value={wf.extra ?? ''} onChange={e => setWf({ ...wf, extra: e.target.value })}/></label>
+          </div>}
+        </div>
+        <div className="safi-crates">
+          {list.map(x => {
+            const subs = subsOf(x);
+            const set = Object.keys(sub).some(k => k.startsWith(x.id + '|') && sub[k] !== '') || (svc[x.id] != null && svc[x.id] !== '');
+            return (
+              <div key={x.id} className="safi-crates__svc">
+                <div className="safi-crates__row">
+                  <b>{x.name}</b><span className="safi-cell-sub">per {x.unit}</span>
+                  <input type="number" className="safi-input safi-mono" placeholder={String((x.tiers && x.tiers.corporate) || 0)} value={svc[x.id] ?? ''} onChange={e => setSvc({ ...svc, [x.id]: e.target.value })}/>
+                  {subs.length > 0 ? <button className="safi-rowlink" onClick={() => setOpen({ ...open, [x.id]: !open[x.id] })}>{open[x.id] ? 'Hide types' : `${subs.length} types${set ? ' · set' : ''}`}</button> : <span/>}
+                </div>
+                {open[x.id] && subs.map(t => (
+                  <div key={t.name} className="safi-crates__row safi-crates__row--sub">
+                    <span>{t.name}</span><span/>
+                    <input type="number" className="safi-input safi-mono" placeholder={String(P.subBase(x, t, 'corporate'))} value={sub[x.id + '|' + t.name] ?? ''} onChange={e => setSub({ ...sub, [x.id + '|' + t.name]: e.target.value })}/>
+                    <span/>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+        <label>Note (optional)<input className="safi-input" value={note} placeholder="e.g. Agreed with the manager, Dec 2026 · reviewed every 6 months" onChange={e => setNote(e.target.value)}/></label>
+      </div>
+    </Modal>
+  );
+}
+
 // v2.7.4: open Pickup & Delivery with the schedule form already filled in.
 window.safiScheduleDispatch = (pre) => { window.__safiDispatchOpen = pre || { type: 'delivery' }; window.__safiSetView && window.__safiSetView('dispatch'); };
 
@@ -978,14 +1072,14 @@ function NewOrderPreview({ items, subtotal, discount, discountPct, total, deposi
               const subSum = g.lines.reduce((sum, l) => sum + PR.line(s, l.qty, effGroup, l.customPrice), 0);
               if (g.lines.length === 1 && !g.lines[0].subtype) {
                 const l = g.lines[0];
-                const unit = l.customPrice ?? s?.tiers[effGroup] ?? 0;
+                const unit = l.customPrice ?? PR.unitPrice(s, effGroup);
                 const rule = l.customPrice == null ? PR.ruleFor(s, effGroup) : null;
                 return [<tr key={gi}><td><b>{s?.name}</b></td><td>{l.qty} {(l.unit || s?.unit) === 'piece' ? 'pc' : (l.unit || s?.unit)}</td><td className="safi-mono">{rule ? PR.describe(rule) : (v => Math.round(v || 0).toLocaleString('en-KE'))(unit)}</td><td className="safi-mono">{money(PR.line(s, l.qty, effGroup, l.customPrice))}</td></tr>];
               }
               return [
                 <tr key={`gh${gi}`} className="safi-receipt__items-group"><td colSpan="4"><b>{s?.name}</b></td></tr>,
                 ...g.lines.map((l, li) => {
-                  const unit = l.customPrice ?? s?.tiers[effGroup] ?? 0;
+                  const unit = l.customPrice ?? PR.unitPrice(s, effGroup);
                   return <tr key={`g${gi}l${li}`} className="safi-receipt__items-sub">
                     <td>{l.subtype || s?.name}</td><td>{l.qty} {(l.unit || s?.unit) === 'piece' ? 'pc' : (l.unit || s?.unit)}</td>
                     <td className="safi-mono">{(v => Math.round(v || 0).toLocaleString('en-KE'))(unit)}</td><td className="safi-mono">{money(PR.line(s, l.qty, effGroup, l.customPrice))}</td>
@@ -3021,6 +3115,7 @@ function EditOrderModal({ open, onClose, order, isManagement }) {
   if (!order) return null;
   const cust = D.customers.find(c => c.id === order.customer);
   const group = cust?.group || 'normal';
+  window.SAFI_PRICING.setClient(cust ? cust.id : '');
 
   // Recompute total from items
   const newTotal = items.reduce((s, it) => s + (it.price || 0), 0);
@@ -3087,7 +3182,7 @@ function EditOrderModal({ open, onClose, order, isManagement }) {
           </div>
           {items.map((it, i) => {
             const svc = D.services.find(s => s.id === it.svc);
-            const unit = it.customPrice ?? (svc?.tiers[group] || 0);
+            const unit = it.customPrice ?? window.SAFI_PRICING.unitPrice(svc, group);
             const subs = (svc?.subtypes || []).map(x => typeof x === 'string' ? { name: x } : x);
             return (
               <div key={i} className="safi-items__row">
@@ -3096,7 +3191,7 @@ function EditOrderModal({ open, onClose, order, isManagement }) {
                   const next = [...items];
                   const newSvc = D.services.find(s => s.id === e.target.value);
                   const first = (newSvc?.subtypes || []).map(x => typeof x === 'string' ? { name: x } : x)[0];
-                  next[i] = { ...next[i], svc: e.target.value, subtype: first ? first.name : '', customPrice: first && first.price != null ? first.price : undefined };
+                  next[i] = { ...next[i], svc: e.target.value, subtype: first ? first.name : '', customPrice: first ? window.SAFI_PRICING.subPrice(newSvc, first, group).price : undefined };
                   next[i].price = it.free ? 0 : window.SAFI_PRICING.line(newSvc, it.qty, group, next[i].customPrice);
                   setItems(next);
                 }}>
@@ -3106,7 +3201,7 @@ function EditOrderModal({ open, onClose, order, isManagement }) {
                   <select className="safi-items__subtype" value={it.subtype || ''} onChange={e => {
                     const next = [...items];
                     const sub = subs.find(x => x.name === e.target.value);
-                    next[i] = { ...next[i], subtype: e.target.value, customPrice: sub && sub.price != null ? sub.price : undefined };
+                    next[i] = { ...next[i], subtype: e.target.value, customPrice: sub ? window.SAFI_PRICING.subPrice(svc, sub, group).price : undefined };
                     next[i].price = it.free ? 0 : window.SAFI_PRICING.line(svc, it.qty, group, next[i].customPrice);
                     setItems(next);
                   }}>
@@ -3409,6 +3504,7 @@ function CustomersScreen({ lang, money, setView, role }) {
   const [showAdd, setShowAdd] = useStateFD(false);
   const [sel, setSel] = useStateFD([]);
   const [editC, setEditC] = useStateFD(null);
+  const [ratesFor, setRatesFor] = useStateFD(null); // v2.7.5: agreed rates for a corporate client
   const fileRef = useRefFD(null);
   const owner = role === 'owner';
   // Opened from an order's Customer card: jump straight to that customer's edit form.
@@ -3602,7 +3698,7 @@ function CustomersScreen({ lang, money, setView, role }) {
                 <div><div className="safi-cell-strong">{r.name}{r.source && (window.SAFI_OFFER.of(r) || {}).state === 'ok' ? <span className="safi-src-pill" title="Signed up by QR code">{window.SAFI_OFFER.nameOf(r.source)}</span> : null}</div><div className="safi-cell-sub">{r.phone}</div></div>
               </div>
             )},
-            { label: 'Tier', render: r => <TierCell customer={r} lang={lang}/> },
+            { label: 'Tier', render: r => <span className="safi-tiercell"><TierCell customer={r} lang={lang}/>{window.SAFI_PRICING.clientRates(r.id) && <span className="safi-agreed" title="This client pays agreed rates">Agreed rates</span>}</span> },
             { label: 'Joined', render: r => { const at = joinedAtOf(r); return <span className="safi-cell-sub">{r.joined}{at ? <span className="safi-mono"> · {at.slice(11, 16)}</span> : null}</span>; } },
             { label: 'Orders', render: r => <b>{r.orders}</b> },
             { label: 'Lifetime spend', render: r => <span className="safi-mono safi-cell-strong">{money(r.spend)}</span> },
@@ -3617,6 +3713,7 @@ function CustomersScreen({ lang, money, setView, role }) {
             { label: 'Residence', render: r => r.location ? <span className="safi-cell-sub">{r.location}</span> : <span className="safi-cell-sub">—</span> },
             { label: '', render: r => (
               <div className="safi-rowacts">
+                {owner && r.group === 'corporate' && <button className="safi-rowlink" title="Prices agreed with this client" onClick={() => setRatesFor(r)}>Rates</button>}
                 <button className="safi-rowlink" title="Schedule a pickup for this client" onClick={() => window.safiScheduleDispatch({ type: 'pickup', customerId: r.id })}>Pickup</button>
                 <button className="safi-rowlink" onClick={() => setEditC({ id: r.id, name: r.name, prefix: r.prefix || '+254', phone: r.phone, location: r.location || '', group: r.group })}>Edit</button>
                 {owner && <button className="safi-rowlink safi-rowlink--danger" onClick={() => del([r.id], r.name)}>Delete</button>}
@@ -3628,6 +3725,7 @@ function CustomersScreen({ lang, money, setView, role }) {
         />
       </Card>
 
+      {ratesFor && <ClientRatesModal customer={ratesFor} onClose={() => setRatesFor(null)}/>}
       <AddCustomerModal open={showAdd} onClose={() => setShowAdd(false)} onCreated={() => setShowAdd(false)}/>
 
       <Modal open={!!editC} onClose={() => setEditC(null)} title="Edit customer" width={460}

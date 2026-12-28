@@ -402,7 +402,7 @@
     for (const e of [...a, ...b]) { if (!e || !e.at) continue; const k = (e.id || '') + '|' + e.at; if (seen.has(k)) continue; seen.add(k); out.push(e); }
     return out.sort((x, y) => String(x.at).localeCompare(String(y.at))).slice(-600);
   }
-  const mergeSetting = (k, local, cloud) => k === 'staffAccounts' ? mergeAccounts(local, cloud) : k === 'dutyLog' ? mergeDutyLog(local, cloud) : cloud;
+  const mergeSetting = (k, local, cloud) => (k === 'staffAccounts' || k === 'clientRates') ? mergeAccounts(local, cloud) : k === 'dutyLog' ? mergeDutyLog(local, cloud) : cloud;
   // Sign-in accounts are merged one person at a time (newest change wins per username),
   // so two laptops editing accounts never wipe each other's codes, passwords or deletions.
   function mergeAccounts(local, cloud) {

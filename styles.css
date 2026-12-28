@@ -3838,3 +3838,19 @@ button.safi-syncpill:hover{filter:brightness(.97)}
 
 .safi-dxline{display:flex;align-items:center;gap:10px;margin:0 0 16px;padding:10px 14px;border-radius:12px;background:#f6f1fc;border:1px solid #e4d8f3;color:#3d1c66;font-size:13.5px}
 .safi-dxline>span{flex:1}
+
+/* Subtype prices per tier (v2.7.5) */
+.safi-subtype-tiers{display:grid;grid-template-columns:repeat(3,minmax(72px,1fr));gap:6px}
+.safi-subtype-tier{display:flex;flex-direction:column;gap:2px;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3)}
+.safi-subtype-tier input{padding:6px 8px;font-size:13px}
+.safi-subtype-row{grid-template-columns:minmax(120px,1fr) minmax(240px,1.6fr) auto!important;align-items:end}
+
+/* Agreed client rates (v2.7.5) */
+.safi-tiercell{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.safi-agreed{font-size:10.5px;font-weight:700;color:#7a3e00;background:#fdebd5;border:1px solid #f3cf8f;padding:2px 7px;border-radius:999px;white-space:nowrap}
+.safi-crates{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden;max-height:340px;overflow-y:auto}
+.safi-crates__svc{border-bottom:1px solid var(--line)}
+.safi-crates__svc:last-child{border-bottom:0}
+.safi-crates__row{display:grid;grid-template-columns:1.4fr .8fr 120px 110px;gap:10px;align-items:center;padding:8px 12px}
+.safi-crates__row input{padding:6px 8px}
+.safi-crates__row--sub{background:var(--gray-soft);padding-left:28px;font-size:13px}

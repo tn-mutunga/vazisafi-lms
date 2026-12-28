@@ -19,6 +19,27 @@ window.SAFI_PRICING = (() => {
   const activeId = () => S().activePriceModel || 'current';
   const active = () => models().find(m => m.id === activeId()) || null;
   const applies = svc => !!svc && svc.id === 'wash-fold';
+  // ── Agreed rates per client (v2.7.5) ─────────────────────────────────────
+  // settings.clientRates = { [customerId]: { u, wf: rule|null, svc: { svcId: KES }, sub: { 'svcId|Type': KES } } }
+  // New Order / Edit order tell us whose order it is (setClient); their agreed prices win over
+  // the tier price list. Blank = the tier (Corporate) price.
+  let curClient = '';
+  const setClient = (id) => { curClient = id || ''; };
+  const clientRates = (id) => { const all = S().clientRates || {}; const r = all[id == null ? curClient : id]; return r && !r.deleted ? r : null; };
+  const num = (v) => (v === '' || v == null || isNaN(Number(v)) ? null : Number(v));
+  // Price for one unit of a service (no subtype) for this tier / client.
+  function unitPrice(svc, group) {
+    const cr = clientRates(); const v = cr && cr.svc ? num(cr.svc[svc && svc.id]) : null;
+    if (v != null) return v;
+    return (svc && svc.tiers && svc.tiers[group]) || 0;
+  }
+  // A subtype's own price for a tier: its per-tier price, else its single price, else the service tier.
+  function subBase(svc, sub, group) {
+    const t = sub && sub.tiers ? num(sub.tiers[group]) : null;
+    if (t != null) return t;
+    if (sub && sub.price != null && sub.price !== '') return Number(sub.price);
+    return (svc && svc.tiers && svc.tiers[group]) || 0;
+  }
   function charge(rule, kg) {
     kg = Number(kg) || 0;
     if (kg <= 0) return 0;
@@ -28,6 +49,7 @@ window.SAFI_PRICING = (() => {
   function describe(rule) {
     if (!rule) return 'Service price';
     if (rule.studentDay) return `KES ${rule.rate}/kg · Student Thursday`;
+    if (rule.client) return 'Agreed: ' + describe({ ...rule, client: false });
     if (rule.base != null) return `KES ${rule.base} up to ${rule.upTo} kg, +${rule.extra}/kg after`;
     return `KES ${rule.rate}/kg` + (rule.min ? `, min ${rule.min}` : '');
   }
@@ -38,7 +60,7 @@ window.SAFI_PRICING = (() => {
     const m = model === undefined ? active() : model;
     const rule = model === undefined ? ruleFor(svc, group) : (m && applies(svc) ? m.rules[group] : null);
     if (rule) return charge(rule, q);
-    return Math.round(((svc && svc.tiers && svc.tiers[group]) || 0) * q);
+    return Math.round(unitPrice(svc, group) * q);
   }
   // Student Thursday: on Thursdays, students pay a flat per-kg rate for Wash & Fold,
   // whatever model is active. Any other day the active model applies.
@@ -46,9 +68,14 @@ window.SAFI_PRICING = (() => {
   const studentDayLive = (d = new Date()) => { const sd = studentDay(); return sd.on && d.getDay() === sd.day; };
   function ruleFor(svc, group) {
     if (!applies(svc)) return null;
+    { const cr = clientRates(); if (cr && cr.wf && (cr.wf.rate != null || cr.wf.base != null)) return { ...cr.wf, client: true }; }
     if (group === 'student' && studentDayLive()) return { rate: studentDay().rate, min: 0, studentDay: true };
+    // Corporate Wash & Fold is one rule for every model (v2.7.5): switching M6/M7/Current never
+    // changes corporate prices. Not set = the Wash & Fold Corporate price per kg.
+    if (group === 'corporate') { const g = S().corporateWfRule; return g && (g.rate != null || g.base != null) ? g : null; }
     const m = active(); return m ? m.rules[group] || null : null;
   }
+  const corporateRule = () => { const g = S().corporateWfRule; return g && (g.rate != null || g.base != null) ? g : null; };
   // ── Bed & bath (Duvet / Bedding service) ─────────────────────────────────
   // Students pay a flat duvet price every day (650), and the Thursday duvet price
   // (500) on Student Thursday. "Bath & Beddings Tuesday" runs automatically every
@@ -63,7 +90,8 @@ window.SAFI_PRICING = (() => {
   const thursdayDuvet = () => Number(studentDay().duvet ?? 500);
   // Price for one bed & bath subtype. Returns { price, promo } (promo = label or '').
   function subPrice(svc, sub, group, d = new Date()) {
-    const base = sub.price != null && sub.price !== '' ? Number(sub.price) : ((svc.tiers && svc.tiers[group]) || 0);
+    { const cr = clientRates(); const v = cr && cr.sub ? num(cr.sub[svc.id + '|' + sub.name]) : null; if (v != null) return { price: v, promo: '' }; }
+    const base = subBase(svc, sub, group);
     if (!isBedBath(svc) || group === 'corporate') return { price: base, promo: '' };
     const duvet = isDuvet(sub.name);
     const tue = bathDayLive(d), thu = studentDayLive(d);
@@ -78,5 +106,5 @@ window.SAFI_PRICING = (() => {
     }
     return { price: base, promo: '' };
   }
-  return { DEFAULTS, models, activeId, active, applies, charge, describe, line, ruleFor, studentDay, studentDayLive, isBedBath, isDuvet, bathDay, bathDayLive, studentDuvet, thursdayDuvet, subPrice };
+  return { DEFAULTS, models, activeId, active, applies, charge, describe, line, ruleFor, studentDay, studentDayLive, isBedBath, isDuvet, bathDay, bathDayLive, studentDuvet, thursdayDuvet, subPrice, setClient, clientRates, unitPrice, subBase, corporateRule };
 })();

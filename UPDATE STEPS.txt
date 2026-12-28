@@ -1,13 +1,29 @@
-VAZI SAFI LMS v2.7.4
+VAZI SAFI LMS v2.7.5
 
 PUBLISH: one Terminal block publishes, waits for GitHub to build, then updates THIS Mac safely
 (data backed up first). Other laptops: Check for updates, with the badge on Synced.
 Never choose "This laptop is correct" on a laptop that has been reset or reinstalled.
 
 COPY: paste everything in this folder into Documents/Vazi Safi/Laundry Management System
-and choose Replace.
-SQL: run supabase/21_dispatch_slots.sql once (Supabase → SQL Editor → paste all → Run). It lets the
-  day of each pickup/delivery and the pickup phone/name reach every laptop.
+and choose Replace. SQL: none needed for 2.7.5 (run 21_dispatch_slots.sql first if 2.7.4's SQL
+was skipped).
+
+NEW IN 2.7.5
+- Item types now have a Student, Normal and Corporate price (Management → Pricing → edit a service
+  → each type has three boxes, e.g. Sneakers 200 · 250 · 300). Before, a type had one price for
+  everyone. Existing single prices show in all three boxes until changed; a blank box uses the
+  service's price for that tier. Covers shoes, dry cleaning, ironing, bedding and every service
+  with types.
+- Corporate Wash & Fold rule (Pricing → Edit any model → Corporate): "Service price per kg" (as
+  before), "Per kg + minimum" or "Standing charge" (e.g. KES 900 up to 10 kg, +80/kg after). It is ONE
+  rule for every model (Current, M2, M6, M7…), so switching models never changes corporate prices.
+- Student Thursday and Bath & Beddings Tuesday work exactly as before (checked on a Tuesday and a
+  Thursday): they apply to students / normal clients, never to corporate or agreed rates.
+- Agreed rates per corporate client: Customers → "Rates" on a corporate client (Management only).
+  Set their own Wash & Fold rule and their own price for any service or item type; blank boxes use
+  the Corporate price list. The client shows an orange "Agreed rates" tag in Customers and in New
+  Order's Summary, and New Order prices their items with those rates on every laptop. Orders already
+  taken keep their price. Every change is in the activity log.
 
 NEW IN 2.7.4
 - Pickup & Delivery: a red "Overdue" card (next to Scheduled · En route · Completed) and an "Overdue"

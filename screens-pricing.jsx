@@ -18,6 +18,9 @@ function PriceModels({ money }) {
       : { rate: +r.rate || 0, min: +r.min || 0 };
     const out = { id: m.id, name: m.name.trim(), label: (m.label || '').trim(), desc: m.desc || '', focus: !!m.focus,
       rules: { student: clean(m.rules.student), normal: clean(m.rules.normal) } };
+    // Corporate is shared by every model: saved once in settings, not inside this model.
+    { const c = m.rules.corporate; const next = c && c.kind !== 'tier' ? clean(c) : null;
+      if (JSON.stringify(next) !== JSON.stringify(P.corporateRule())) { window.SAFI_STORE.setSetting('corporateWfRule', next); try { window.SAFI_STORE.audit('pricing.corporate', 'wash-fold', next ? 'Corporate Wash & Fold: ' + P.describe(next) : 'Corporate Wash & Fold: service price per kg'); } catch (e) {} } }
     const list = models.some(x => x.id === out.id) ? models.map(x => x.id === out.id ? out : x) : [...models, out];
     window.SAFI_STORE.savePriceModels(list);
     setEdit(null);
@@ -26,7 +29,7 @@ function PriceModels({ money }) {
   const toForm = r => r.base != null ? { kind: 'block', ...r } : { kind: 'perkg', ...r };
   function openEdit(m, dup) {
     setEdit({ ...m, id: dup ? 'pm' + Date.now().toString(36) : m.id, name: dup ? m.name + ' copy' : m.name, isNew: dup,
-      rules: { student: toForm(m.rules.student), normal: toForm(m.rules.normal) } });
+      rules: { student: toForm(m.rules.student), normal: toForm(m.rules.normal), corporate: P.corporateRule() ? toForm(P.corporateRule()) : { kind: 'tier' } } });
   }
   function remove(m) {
     window.SAFI_STORE.savePriceModels(models.filter(x => x.id !== m.id));
@@ -40,7 +43,7 @@ function PriceModels({ money }) {
       <div className="safi-pm__head">
         <div>
           <h3 className="safi-pm__title">Wash & Fold price models</h3>
-          <p className="safi-cell-sub">The active model prices Wash & Fold for students and normal clients. Corporate Wash & Fold stays at its contract rate. Orders already taken keep the price they were charged.</p>
+          <p className="safi-cell-sub">The active model prices Wash & Fold for students and normal clients. Corporate has one rule for every model, so switching models never changes corporate prices; a corporate client with agreed rates (Customers → Rates) pays those. Student Thursday and Bath & Beddings Tuesday are unchanged. Orders already taken keep the price they were charged.</p>
         </div>
       </div>
       <div className="safi-pm__grid">
@@ -122,6 +125,7 @@ function PriceModels({ money }) {
               <dl className="safi-pm__rules">
                 <div><dt>Students</dt><dd>{P.describe(m.rules.student)}</dd></div>
                 <div><dt>Normal</dt><dd>{P.describe(m.rules.normal)}</dd></div>
+                <div><dt>Corporate</dt><dd>{P.corporateRule() ? P.describe(P.corporateRule()) : 'Wash & Fold Corporate price per kg'}<span className="safi-cell-sub"> · all models</span></dd></div>
               </dl>
               <table className="safi-pm__table">
                 <thead><tr><th></th>{SAMPLE_KG.map(k => <th key={k}>{k} kg</th>)}</tr></thead>
@@ -163,16 +167,20 @@ function PriceModels({ money }) {
             <label>Name<input className="safi-input" value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })}/></label>
             <label>Label<input className="safi-input" value={edit.label || ''} onChange={e => setEdit({ ...edit, label: e.target.value })}/></label>
             <label>How it works<input className="safi-input" value={edit.desc} onChange={e => setEdit({ ...edit, desc: e.target.value })}/></label>
-            {['student', 'normal'].map(g => {
-              const r = edit.rules[g];
+            {['student', 'normal', 'corporate'].map(g => {
+              const r = edit.rules[g] || { kind: 'tier' };
               return (
                 <div key={g} className="safi-pm__edit">
-                  <b>{g === 'student' ? 'Students' : 'Normal clients'}</b>
+                  <b>{g === 'student' ? 'Students' : g === 'normal' ? 'Normal clients' : 'Corporate · same in every model (M6, M7, Current…)'}</b>
+                  {g === 'corporate' && <p className="safi-cell-sub" style={{ margin: '0 0 6px' }}>For corporate clients without their own prices. To give one corporate client different prices: <b>Customers → Rates</b> on that client.</p>}
                   <div className="safi-seg">
+                    {g === 'corporate' && <button className={`safi-seg__btn ${r.kind === 'tier' ? 'is-active' : ''}`} onClick={() => setRule(g, { kind: 'tier' })}>Service price per kg</button>}
                     <button className={`safi-seg__btn ${r.kind === 'perkg' ? 'is-active' : ''}`} onClick={() => setRule(g, { kind: 'perkg' })}>Per kg + minimum</button>
                     <button className={`safi-seg__btn ${r.kind === 'block' ? 'is-active' : ''}`} onClick={() => setRule(g, { kind: 'block' })}>Standing charge</button>
                   </div>
-                  {r.kind === 'perkg' ? (
+                  {r.kind === 'tier' ? (
+                    <p className="safi-cell-sub" style={{ margin: 0 }}>Corporate pays the Wash & Fold Corporate price per kg from the price list. A client with agreed rates (Customers → Rates) pays those instead.</p>
+                  ) : r.kind === 'perkg' ? (
                     <div className="safi-form__row">
                       <label>KES per kg<input type="number" className="safi-input safi-mono" value={r.rate ?? ''} onChange={e => setRule(g, { rate: e.target.value })}/></label>
                       <label>Minimum (0 = none)<input type="number" className="safi-input safi-mono" value={r.min ?? ''} onChange={e => setRule(g, { min: e.target.value })}/></label>

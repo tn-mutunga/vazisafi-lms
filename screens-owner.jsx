@@ -663,13 +663,18 @@ function PricingScreen({ lang, money }) {
                     <input className="safi-input" placeholder="Name (e.g. Shirt)" value={sub.name || ''} onChange={e => {
                       const next = [...form.subtypes]; next[i] = { ...sub, name: e.target.value }; setForm({ ...form, subtypes: next });
                     }}/>
-                    <div className="safi-subtype-price">
-                      <span>KES</span>
-                      <input type="number" className="safi-input safi-mono" placeholder="tier price" value={sub.price ?? ''} onChange={e => {
-                        const next = [...form.subtypes];
-                        const v = e.target.value === '' ? undefined : parseFloat(e.target.value);
-                        next[i] = { ...sub, price: v }; setForm({ ...form, subtypes: next });
-                      }}/>
+                    <div className="safi-subtype-tiers">
+                      {[['student', 'Student'], ['normal', 'Normal'], ['corporate', 'Corporate']].map(([g, l]) => {
+                        // v2.7.5: one price per tier. Older single prices show under every tier until changed.
+                        const val = sub.tiers && sub.tiers[g] != null ? sub.tiers[g] : (sub.price ?? '');
+                        return <label key={g} className="safi-subtype-tier">{i === 0 && <span>{l}</span>}
+                          <input type="number" className="safi-input safi-mono" placeholder={String(form[g] || '')} value={val} onChange={e => {
+                            const next = [...form.subtypes];
+                            const v = e.target.value === '' ? undefined : parseFloat(e.target.value);
+                            const tiers = { student: sub.tiers?.student ?? sub.price, normal: sub.tiers?.normal ?? sub.price, corporate: sub.tiers?.corporate ?? sub.price, [g]: v };
+                            next[i] = { ...sub, tiers, price: tiers.normal }; setForm({ ...form, subtypes: next });
+                          }}/></label>;
+                      })}
                     </div>
                     <button className="safi-items__del" onClick={() => setForm({ ...form, subtypes: form.subtypes.filter((_, j) => j !== i) })}>×</button>
                   </div>
@@ -680,7 +685,7 @@ function PricingScreen({ lang, money }) {
                   onKeyDown={e => { if (e.key === 'Enter' && newSub.trim()) { setForm({ ...form, subtypes: [...(form.subtypes || []), { name: newSub.trim() }] }); setNewSub(''); e.preventDefault(); } }}/>
                 <Button kind="secondary" size="sm" icon="plus" onClick={() => { if (newSub.trim()) { setForm({ ...form, subtypes: [...(form.subtypes || []), { name: newSub.trim() }] }); setNewSub(''); } }}>Add</Button>
               </div>
-              <p className="safi-hint">Leave price blank to use the service's tier price. Set a specific price to override (e.g. Suit 3pc = KES 700 even when tier price is 280).</p>
+              <p className="safi-hint">Each type has a Student, Normal and Corporate price (e.g. Sneakers 200 · 250 · 300). Leave one blank to use the service's price for that tier. A corporate client with agreed rates pays those instead.</p>
             </div>
           </label>
         </div>
